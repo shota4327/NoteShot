@@ -14,10 +14,10 @@ public sealed record WorkspaceWindowBounds(
     double Height)
 {
     /// <summary>既定のウィンドウ幅（DIP）。</summary>
-    public const double DefaultWidth = 480.0;
+    public const double DefaultWidth = 680.0;
 
     /// <summary>既定のウィンドウ高さ（DIP）。</summary>
-    public const double DefaultHeight = 620.0;
+    public const double DefaultHeight = 460.0;
 
     /// <summary>ウィンドウの最小幅（DIP）。</summary>
     public const double MinWidth = 380.0;

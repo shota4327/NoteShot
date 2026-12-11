@@ -9,13 +9,13 @@ namespace NoteShot.Tests;
 public sealed class WorkspaceAutoHidePolicyTests
 {
     /// <summary>
-    /// 表示時間 3 秒、フェードアウト時間 2 秒、合計 5 秒のタイミング定義を検証します。
+    /// 表示時間 4 秒、フェードアウト時間 1 秒、合計 5 秒のタイミング定義を検証します。
     /// </summary>
     [Fact]
     public void TimingConstants_MatchExpectedDurations()
     {
-        Assert.Equal(TimeSpan.FromSeconds(3), WorkspaceAutoHidePolicy.DisplayDuration);
-        Assert.Equal(TimeSpan.FromSeconds(2), WorkspaceAutoHidePolicy.FadeOutDuration);
+        Assert.Equal(TimeSpan.FromSeconds(4), WorkspaceAutoHidePolicy.DisplayDuration);
+        Assert.Equal(TimeSpan.FromSeconds(1), WorkspaceAutoHidePolicy.FadeOutDuration);
         Assert.Equal(TimeSpan.FromSeconds(5), WorkspaceAutoHidePolicy.TotalDuration);
     }
 

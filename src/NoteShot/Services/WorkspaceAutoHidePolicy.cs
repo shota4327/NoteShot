@@ -6,14 +6,14 @@ namespace NoteShot.Services;
 public static class WorkspaceAutoHidePolicy
 {
     /// <summary>
-    /// ウィンドウを完全に不透明な状態で表示維持する時間（3 秒）。
+    /// ウィンドウを完全に不透明な状態で表示維持する時間（4 秒）。
     /// </summary>
-    public static readonly TimeSpan DisplayDuration = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan DisplayDuration = TimeSpan.FromSeconds(4);
 
     /// <summary>
-    /// ウィンドウを徐々に透明化（フェードアウト）するアニメーション時間（2 秒）。
+    /// ウィンドウを徐々に透明化（フェードアウト）するアニメーション時間（1 秒）。
     /// </summary>
-    public static readonly TimeSpan FadeOutDuration = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan FadeOutDuration = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// 表示開始から自動で閉じるまでの合計時間（5 秒）。
