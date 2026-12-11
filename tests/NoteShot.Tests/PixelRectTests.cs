@@ -85,4 +85,57 @@ public sealed class PixelRectTests
         Assert.Equal(PixelRect.Empty, disjoint);
         Assert.True(disjoint.IsEmpty);
     }
+
+    /// <summary>
+    /// 2 点指定（逆方向ドラッグ・同一点・負座標含む）から正規化された矩形が生成されることを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData(10, 20, 19, 29, 10, 20, 10, 10)]
+    [InlineData(19, 29, 10, 20, 10, 20, 10, 10)]
+    [InlineData(-100, -50, -100, -50, -100, -50, 1, 1)]
+    [InlineData(-50, 10, -150, -20, -150, -20, 101, 31)]
+    public void FromPoints_NormalizesForwardReverseAndSinglePoint(
+        int x1,
+        int y1,
+        int x2,
+        int y2,
+        int expectedX,
+        int expectedY,
+        int expectedWidth,
+        int expectedHeight)
+    {
+        var rect = PixelRect.FromPoints(x1, y1, x2, y2);
+
+        Assert.Equal(new PixelRect(expectedX, expectedY, expectedWidth, expectedHeight), rect);
+    }
+
+    /// <summary>
+    /// サイズを維持した移動と境界クランプが正しく動作することを検証します。
+    /// </summary>
+    [Fact]
+    public void TranslateClamped_PreservesSizeAndClampsWithinBounds()
+    {
+        var bounds = new PixelRect(-100, 0, 200, 100);
+        var rect = new PixelRect(40, 20, 50, 30);
+
+        Assert.Equal(new PixelRect(41, 19, 50, 30), rect.TranslateClamped(1, -1, bounds));
+        Assert.Equal(new PixelRect(50, 70, 50, 30), rect.TranslateClamped(500, 500, bounds));
+        Assert.Equal(new PixelRect(-100, 0, 50, 30), rect.TranslateClamped(-500, -500, bounds));
+        Assert.Equal(PixelRect.Empty, PixelRect.Empty.TranslateClamped(1, 1, bounds));
+    }
+
+    /// <summary>
+    /// 最小 1×1 および境界内制限付きのリサイズが正しく動作することを検証します。
+    /// </summary>
+    [Fact]
+    public void ResizeClamped_EnforcesMinimumAndBounds()
+    {
+        var bounds = new PixelRect(0, 0, 100, 80);
+        var rect = new PixelRect(80, 60, 10, 10);
+
+        Assert.Equal(new PixelRect(80, 60, 11, 9), rect.ResizeClamped(1, -1, bounds));
+        Assert.Equal(new PixelRect(80, 60, 20, 20), rect.ResizeClamped(100, 100, bounds));
+        Assert.Equal(new PixelRect(80, 60, 1, 1), rect.ResizeClamped(-50, -50, bounds));
+        Assert.Equal(PixelRect.Empty, PixelRect.Empty.ResizeClamped(1, 1, bounds));
+    }
 }

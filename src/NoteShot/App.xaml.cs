@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using NoteShot.Models;
 using NoteShot.Services;
 
@@ -73,6 +74,7 @@ public partial class App : System.Windows.Application
 
         if (_trayIconService is not null)
         {
+            _trayIconService.CaptureRegionRequested -= OnCaptureRegionRequested;
             _trayIconService.ShowWindowRequested -= OnShowWindowRequested;
             _trayIconService.ExitRequested -= OnExitRequested;
             _trayIconService.Dispose();
@@ -129,9 +131,18 @@ public partial class App : System.Windows.Application
 
         var dpiCoordinateService = new DpiCoordinateService();
         var captureService = new CaptureService(dpiCoordinateService);
+        var windowRegionDetector = new WindowRegionDetector();
+        var regionSelectionService = new RegionSelectionService(
+            captureService,
+            dpiCoordinateService,
+            windowRegionDetector);
         var saveService = new CaptureSaveService(_settingsService);
         var clipboardService = new ClipboardService();
-        _captureCoordinator = new CaptureCoordinator(captureService, saveService, clipboardService);
+        _captureCoordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            regionSelectionService);
     }
 
     private void InitializeMainWindowAndTray()
@@ -140,6 +151,7 @@ public partial class App : System.Windows.Application
         MainWindow = _mainWindow;
 
         _trayIconService = new TrayIconService();
+        _trayIconService.CaptureRegionRequested += OnCaptureRegionRequested;
         _trayIconService.ShowWindowRequested += OnShowWindowRequested;
         _trayIconService.ExitRequested += OnExitRequested;
     }
@@ -155,24 +167,36 @@ public partial class App : System.Windows.Application
     {
         LastTriggeredCaptureMode = e.Mode;
 
-        if (e.Mode is CaptureMode.FullScreen or CaptureMode.ActiveWindow)
+        if (e.Mode is CaptureMode.FullScreen or CaptureMode.ActiveWindow or CaptureMode.Region)
         {
-            try
-            {
-                CaptureResult? result = _captureCoordinator?.ExecuteCapture(e.Mode, CurrentSettings);
-                Debug.WriteLine($"Capture completed: Mode={e.Mode}, SavedPath={result?.SavedFilePath}, Copied={result?.CopiedToClipboard}");
-            }
-            catch (Exception ex)
-            {
-                // 常駐アプリが撮影・保存時の単発エラーで終了しないよう例外を捕捉して記録する
-                Debug.WriteLine($"Capture failed: Mode={e.Mode}, Error={ex}");
-            }
-
+            ExecuteCaptureSafely(e.Mode);
             return;
         }
 
-        // TODO(Issue #4+): 領域選択・前回領域・遅延キャプチャをオーバーレイ実装後にディスパッチする
+        // TODO(Issue #5+): 前回領域・遅延キャプチャを後続 Issue にてディスパッチする
         Debug.WriteLine($"Hotkey triggered: Mode={e.Mode}, Gesture={e.Gesture}, ViaHook={e.ViaLowLevelHook}");
+    }
+
+    private void ExecuteCaptureSafely(CaptureMode mode)
+    {
+        try
+        {
+            CaptureResult? result = _captureCoordinator?.ExecuteCapture(mode, CurrentSettings);
+            Debug.WriteLine($"Capture completed: Mode={mode}, SavedPath={result?.SavedFilePath}, Copied={result?.CopiedToClipboard}");
+        }
+        catch (Exception ex)
+        {
+            // 常駐アプリが撮影・保存時の単発エラーで終了しないよう例外を捕捉して記録する
+            Debug.WriteLine($"Capture failed: Mode={mode}, Error={ex}");
+        }
+    }
+
+    private void OnCaptureRegionRequested(object? sender, EventArgs e)
+    {
+        // トレイのコンテキストメニューが閉じた直後に画面を凍結するため Background 優先度で実行する
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () => ExecuteCaptureSafely(CaptureMode.Region));
     }
 
     private void OnSingleInstanceMessageReceived(string message)
