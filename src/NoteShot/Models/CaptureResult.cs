@@ -12,6 +12,8 @@ namespace NoteShot.Models;
 /// <param name="CapturedAt">撮影日時（ローカルオフセット付き）。</param>
 /// <param name="SavedFilePath">保存されたファイルパス（未保存の場合は <see langword="null"/>）。</param>
 /// <param name="CopiedToClipboard">クリップボードへの画像コピーが成功したか。</param>
+/// <param name="QrCode">画像から検出された QR コード情報（未検出または無効時は <see langword="null"/>）。</param>
+/// <param name="QrCodeCopiedToClipboard">QR コード文字列のクリップボードへのコピーが成功したか。</param>
 public sealed record CaptureResult(
     BitmapSource Image,
     PixelRect Bounds,
@@ -19,4 +21,6 @@ public sealed record CaptureResult(
     string WindowTitle,
     DateTimeOffset CapturedAt,
     string? SavedFilePath = null,
-    bool CopiedToClipboard = false);
+    bool CopiedToClipboard = false,
+    QrCodeResult? QrCode = null,
+    bool QrCodeCopiedToClipboard = false);

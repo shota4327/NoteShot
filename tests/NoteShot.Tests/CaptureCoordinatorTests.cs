@@ -90,14 +90,66 @@ public sealed class CaptureCoordinatorTests
         var captureService = new FakeCaptureService { ActiveWindowResult = null };
         var saveService = new FakeSaveService(@"C:\Captures\unused.png");
         var clipboardService = new FakeClipboardService(returnSuccess: true);
-        var coordinator = new CaptureCoordinator(captureService, saveService, clipboardService);
+        var notificationService = new FakeNotificationService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            notificationService: notificationService);
 
         CaptureResult? result = coordinator.ExecuteCapture(mode, AppSettings.CreateDefault());
 
         Assert.Null(result);
         Assert.Equal(0, saveService.CallCount);
         Assert.Equal(0, clipboardService.CallCount);
+        Assert.Equal(0, clipboardService.SetTextCallCount);
+        Assert.Equal(0, notificationService.CallCount);
         Assert.Null(coordinator.LastCaptureResult);
+    }
+
+    /// <summary>
+    /// QR コード自動読み取りが有効でも QR が未検出の場合は、従来通り画像をクリップボードへコピーして通知することを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_QrAutoReadEnabledWhenNoQrDetected_CopiesImageAndShowsNotification()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            FullScreenResult = new CaptureResult(
+                image,
+                new PixelRect(0, 0, 1920, 1080),
+                CaptureMode.FullScreen,
+                "FullScreen",
+                new DateTimeOffset(2026, 12, 11, 21, 10, 0, TimeSpan.FromHours(9)))
+        };
+        var saveService = new FakeSaveService(@"C:\Captures\noqr.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var qrService = new FakeQrCodeService(result: null);
+        var notificationService = new FakeNotificationService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            qrCodeService: qrService,
+            notificationService: notificationService);
+        var settings = new AppSettings
+        {
+            EnableQrAutoRead = true,
+            CopyImageToClipboard = true,
+            ShowCompletionNotification = true
+        };
+
+        CaptureResult? result = coordinator.ExecuteCapture(CaptureMode.FullScreen, settings);
+
+        Assert.NotNull(result);
+        Assert.Equal(1, qrService.CallCount);
+        Assert.Equal(0, clipboardService.SetTextCallCount);
+        Assert.Equal(1, clipboardService.CallCount);
+        Assert.True(result.CopiedToClipboard);
+        Assert.False(result.QrCodeCopiedToClipboard);
+        Assert.Null(result.QrCode);
+        Assert.Equal(1, notificationService.CallCount);
     }
 
     /// <summary>
@@ -153,6 +205,100 @@ public sealed class CaptureCoordinatorTests
         Assert.Null(coordinator.LastCaptureResult);
     }
 
+    /// <summary>
+    /// QR コード自動読み取りが有効かつ QR が検出された場合、画像を保存しつつテキストコピーを優先し画像コピーを抑止することを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_QrDetected_SavesImageAndPrioritizesTextClipboardCopy()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            FullScreenResult = new CaptureResult(
+                image,
+                new PixelRect(0, 0, 1280, 720),
+                CaptureMode.FullScreen,
+                "FullScreen",
+                new DateTimeOffset(2026, 12, 11, 21, 0, 0, TimeSpan.FromHours(9)))
+        };
+        var saveService = new FakeSaveService(@"C:\Captures\qr.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var qrResult = new QrCodeResult("https://example.com", IsUrl: true, new Uri("https://example.com"));
+        var qrService = new FakeQrCodeService(qrResult);
+        var notificationService = new FakeNotificationService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            qrCodeService: qrService,
+            notificationService: notificationService);
+        var settings = new AppSettings
+        {
+            EnableQrAutoRead = true,
+            CopyImageToClipboard = true,
+            ShowCompletionNotification = true
+        };
+
+        CaptureResult? result = coordinator.ExecuteCapture(CaptureMode.FullScreen, settings);
+
+        Assert.NotNull(result);
+        Assert.Equal(1, saveService.CallCount);
+        Assert.Equal(1, qrService.CallCount);
+        Assert.Equal(1, clipboardService.SetTextCallCount);
+        Assert.Equal("https://example.com", clipboardService.LastCopiedText);
+        Assert.Equal(0, clipboardService.CallCount);
+        Assert.False(result.CopiedToClipboard);
+        Assert.True(result.QrCodeCopiedToClipboard);
+        Assert.Equal(qrResult, result.QrCode);
+        Assert.Equal(1, notificationService.CallCount);
+        Assert.Equal(result, notificationService.LastResult);
+    }
+
+    /// <summary>
+    /// QR コード自動読み取りが無効の場合、QR 解析を行わず従来通り画像コピーおよび通知設定に従うことを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_QrAutoReadDisabledAndNotificationDisabled_SkipsQrAndNotification()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            ActiveWindowResult = new CaptureResult(
+                image,
+                new PixelRect(0, 0, 800, 600),
+                CaptureMode.ActiveWindow,
+                "Window",
+                new DateTimeOffset(2026, 12, 11, 21, 5, 0, TimeSpan.FromHours(9)))
+        };
+        var saveService = new FakeSaveService(@"C:\Captures\normal.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var qrService = new FakeQrCodeService(new QrCodeResult("ignored", IsUrl: false));
+        var notificationService = new FakeNotificationService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            qrCodeService: qrService,
+            notificationService: notificationService);
+        var settings = new AppSettings
+        {
+            EnableQrAutoRead = false,
+            CopyImageToClipboard = true,
+            ShowCompletionNotification = false
+        };
+
+        CaptureResult? result = coordinator.ExecuteCapture(CaptureMode.ActiveWindow, settings);
+
+        Assert.NotNull(result);
+        Assert.Equal(0, qrService.CallCount);
+        Assert.Equal(0, clipboardService.SetTextCallCount);
+        Assert.Equal(1, clipboardService.CallCount);
+        Assert.True(result.CopiedToClipboard);
+        Assert.False(result.QrCodeCopiedToClipboard);
+        Assert.Null(result.QrCode);
+        Assert.Equal(0, notificationService.CallCount);
+    }
+
     private static BitmapSource CreateDummyBitmap()
     {
         byte[] pixels = [255, 255, 255, 255];
@@ -194,11 +340,47 @@ public sealed class CaptureCoordinatorTests
     private sealed class FakeClipboardService(bool returnSuccess) : IClipboardService
     {
         public int CallCount { get; private set; }
+        public int SetTextCallCount { get; private set; }
+        public string? LastCopiedText { get; private set; }
 
         public bool TrySetImage(BitmapSource image)
         {
             CallCount++;
             return returnSuccess;
+        }
+
+        public bool TrySetText(string text)
+        {
+            SetTextCallCount++;
+            LastCopiedText = text;
+            return returnSuccess;
+        }
+    }
+
+    private sealed class FakeQrCodeService(QrCodeResult? result) : IQrCodeService
+    {
+        public int CallCount { get; private set; }
+
+        public QrCodeResult? Decode(BitmapSource image)
+        {
+            CallCount++;
+            return result;
+        }
+    }
+
+    private sealed class FakeNotificationService : INotificationService
+    {
+        public int CallCount { get; private set; }
+        public CaptureResult? LastResult { get; private set; }
+
+        public void ShowCaptureCompleted(CaptureResult result)
+        {
+            CallCount++;
+            LastResult = result;
+        }
+
+        public void Dispose()
+        {
         }
     }
 

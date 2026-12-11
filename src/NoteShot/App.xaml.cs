@@ -14,6 +14,7 @@ public partial class App : System.Windows.Application
 {
     private SingleInstanceService? _singleInstanceService;
     private SettingsService? _settingsService;
+    private INotificationService? _notificationService;
     private CaptureCoordinator? _captureCoordinator;
     private TrayIconService? _trayIconService;
     private HotkeyService? _hotkeyService;
@@ -81,6 +82,9 @@ public partial class App : System.Windows.Application
             _trayIconService = null;
         }
 
+        _notificationService?.Dispose();
+        _notificationService = null;
+
         _singleInstanceService?.Dispose();
         _singleInstanceService = null;
 
@@ -138,11 +142,19 @@ public partial class App : System.Windows.Application
             windowRegionDetector);
         var saveService = new CaptureSaveService(_settingsService);
         var clipboardService = new ClipboardService();
+        var qrCodeService = new QrCodeService();
+        var externalLauncherService = new ExternalLauncherService();
+        _notificationService = new ToastNotificationService(
+            dpiCoordinateService,
+            clipboardService,
+            externalLauncherService);
         _captureCoordinator = new CaptureCoordinator(
             captureService,
             saveService,
             clipboardService,
-            regionSelectionService);
+            regionSelectionService,
+            qrCodeService,
+            _notificationService);
     }
 
     private void InitializeMainWindowAndTray()
