@@ -56,6 +56,7 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(ImageSaveFormat.Png, settings.ImageFormat);
         Assert.Equal(AppSettings.DefaultJpegQuality, settings.JpegQuality);
         Assert.Equal(AppSettings.DefaultFileNameTemplate, settings.FileNameTemplate);
+        Assert.Equal(FullScreenCaptureTarget.AllMonitors, settings.FullScreenTarget);
         Assert.True(settings.EnableQrAutoRead);
         Assert.True(settings.CopyImageToClipboard);
         Assert.False(settings.IncludeMouseCursor);
@@ -84,6 +85,7 @@ public sealed class SettingsServiceTests : IDisposable
             ImageFormat = ImageSaveFormat.Jpeg,
             JpegQuality = 75,
             FileNameTemplate = "{Date}_{Title}",
+            FullScreenTarget = FullScreenCaptureTarget.CursorMonitor,
             EnableQrAutoRead = false,
             CopyImageToClipboard = false,
             IncludeMouseCursor = true,
@@ -113,6 +115,7 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(original.ImageFormat, loaded.ImageFormat);
         Assert.Equal(original.JpegQuality, loaded.JpegQuality);
         Assert.Equal(original.FileNameTemplate, loaded.FileNameTemplate);
+        Assert.Equal(original.FullScreenTarget, loaded.FullScreenTarget);
         Assert.Equal(original.EnableQrAutoRead, loaded.EnableQrAutoRead);
         Assert.Equal(original.CopyImageToClipboard, loaded.CopyImageToClipboard);
         Assert.Equal(original.IncludeMouseCursor, loaded.IncludeMouseCursor);
