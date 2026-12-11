@@ -37,12 +37,23 @@ public interface IKeyboardHook : IDisposable
 /// <summary>
 /// Win32 <c>WH_KEYBOARD_LL</c> を用いて Windows 11 等の <c>PrintScreen</c> 競合を回避するフック実装です。
 /// </summary>
+/// <remarks>
+/// UI スレッド上の同期処理による低レベルフックタイムアウト（OS によるサイレント解除）を防ぐため、
+/// 専用のバックグラウンドメッセージループスレッド上でフックを登録・運用します。
+/// </remarks>
 public sealed class LowLevelKeyboardHook : IKeyboardHook
 {
+    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
+
+    private readonly object _lifecycleLock = new();
     private readonly HotkeyHookMatcher _matcher = new();
     private readonly HotkeyNativeMethods.LowLevelKeyboardProc _hookProc;
     private readonly Dispatcher? _dispatcher;
-    private SafeHookHandle? _hookHandle;
+    private volatile SafeHookHandle? _hookHandle;
+    private volatile Thread? _hookThread;
+    private volatile uint _hookNativeThreadId;
+    private volatile int _hookManagedThreadId;
     private bool _disposed;
 
     /// <summary>
@@ -57,7 +68,19 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
     }
 
     /// <inheritdoc />
-    public bool IsInstalled => _hookHandle is { IsInvalid: false, IsClosed: false };
+    public bool IsInstalled => _hookHandle is { IsInvalid: false, IsClosed: false } && _hookThread is { IsAlive: true };
+
+    /// <summary>
+    /// フック専用バックグラウンドスレッドのマネージドスレッド ID を取得します（未稼働時は <see langword="null"/>）。
+    /// </summary>
+    public int? HookManagedThreadId
+    {
+        get
+        {
+            int id = _hookManagedThreadId;
+            return id > 0 ? id : null;
+        }
+    }
 
     /// <inheritdoc />
     public event EventHandler<HotkeyTriggeredEventArgs>? HotkeyTriggered;
@@ -68,20 +91,93 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(bindings);
 
-        win32ErrorCode = 0;
-        if (bindings.Count == 0)
+        lock (_lifecycleLock)
         {
-            Uninstall();
-            return true;
+            win32ErrorCode = 0;
+            if (bindings.Count == 0)
+            {
+                UninstallCore();
+                return true;
+            }
+
+            _matcher.SetBindings(bindings);
+            if (IsInstalled)
+            {
+                return true;
+            }
+
+            return StartHookThread(out win32ErrorCode);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Uninstall()
+    {
+        lock (_lifecycleLock)
+        {
+            UninstallCore();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        lock (_lifecycleLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            UninstallCore();
+            _disposed = true;
+        }
+    }
+
+    private bool StartHookThread(out int win32ErrorCode)
+    {
+        UninstallCore();
+
+        var startup = new HookStartupState();
+        var thread = new Thread(() => RunHookThreadLoop(startup))
+        {
+            Name = "NoteShot.LowLevelKeyboardHook",
+            IsBackground = true,
+            Priority = ThreadPriority.AboveNormal
+        };
+
+        _hookThread = thread;
+        thread.Start();
+
+        if (!startup.Signal.Wait(StartupTimeout))
+        {
+            win32ErrorCode = 0;
+            _matcher.Clear();
+            StopHookThread();
+            startup.Signal.Dispose();
+            return false;
         }
 
-        _matcher.SetBindings(bindings);
-        if (IsInstalled)
+        win32ErrorCode = startup.ErrorCode;
+        bool succeeded = startup.Succeeded;
+        startup.Signal.Dispose();
+
+        if (!succeeded)
         {
-            return true;
+            _matcher.Clear();
+            _hookThread = null;
         }
 
+        return succeeded;
+    }
+
+    private void RunHookThreadLoop(HookStartupState startup)
+    {
+        // GetMessage ループ開始前にメッセージキューを確実に初期化する
+        HotkeyNativeMethods.PeekMessageW(out _, nint.Zero, 0, 0, HotkeyNativeMethods.PmNoRemove);
+        uint nativeThreadId = HotkeyNativeMethods.GetCurrentThreadId();
         nint moduleHandle = HotkeyNativeMethods.GetModuleHandle(null);
+
         SafeHookHandle handle = HotkeyNativeMethods.SetWindowsHookEx(
             HotkeyNativeMethods.WhKeyboardLl,
             _hookProc,
@@ -90,34 +186,70 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
 
         if (handle.IsInvalid)
         {
-            win32ErrorCode = Marshal.GetLastWin32Error();
+            startup.ErrorCode = Marshal.GetLastWin32Error();
+            startup.Succeeded = false;
             handle.Dispose();
-            _matcher.Clear();
-            return false;
-        }
-
-        _hookHandle = handle;
-        return true;
-    }
-
-    /// <inheritdoc />
-    public void Uninstall()
-    {
-        _matcher.Clear();
-        _hookHandle?.Dispose();
-        _hookHandle = null;
-    }
-
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        if (_disposed)
-        {
+            startup.Signal.Set();
             return;
         }
 
-        Uninstall();
-        _disposed = true;
+        _hookHandle = handle;
+        _hookNativeThreadId = nativeThreadId;
+        _hookManagedThreadId = Environment.CurrentManagedThreadId;
+        startup.Succeeded = true;
+        startup.Signal.Set();
+
+        try
+        {
+            while (HotkeyNativeMethods.GetMessageW(out HotkeyNativeMethods.NativeMsg msg, nint.Zero, 0, 0) > 0)
+            {
+                HotkeyNativeMethods.TranslateMessage(ref msg);
+                HotkeyNativeMethods.DispatchMessageW(ref msg);
+            }
+        }
+        finally
+        {
+            _hookNativeThreadId = 0;
+            _hookManagedThreadId = 0;
+            _hookHandle = null;
+            _hookThread = null;
+            handle.Dispose();
+        }
+    }
+
+    private void UninstallCore()
+    {
+        _matcher.Clear();
+        StopHookThread();
+    }
+
+    private void StopHookThread()
+    {
+        uint nativeThreadId = _hookNativeThreadId;
+        Thread? thread = _hookThread;
+        int managedThreadId = _hookManagedThreadId;
+
+        if (nativeThreadId != 0)
+        {
+            HotkeyNativeMethods.PostThreadMessageW(nativeThreadId, HotkeyNativeMethods.WmQuit, nint.Zero, nint.Zero);
+        }
+
+        if (thread is not null && thread.IsAlive && Environment.CurrentManagedThreadId != managedThreadId)
+        {
+            thread.Join(ShutdownTimeout);
+        }
+
+        _hookNativeThreadId = 0;
+        _hookManagedThreadId = 0;
+        _hookHandle = null;
+        _hookThread = null;
+    }
+
+    private sealed class HookStartupState
+    {
+        public ManualResetEventSlim Signal { get; } = new(false);
+        public bool Succeeded { get; set; }
+        public int ErrorCode { get; set; }
     }
 
     private nint HookCallback(int nCode, nint wParam, nint lParam)

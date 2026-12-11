@@ -282,9 +282,8 @@ public partial class CaptureOverlayWindow : Window
     private void StartUiAutomationScan()
     {
         nint ownHwnd = new WindowInteropHelper(this).Handle;
-        IReadOnlyList<DetectedRegion> topWindows = _windowRegionDetector
-            .DetectWindowRegions(_viewModel.VirtualScreenBounds, ownHwnd)
-            .Where(r => r.IsTopLevelWindow)
+        IReadOnlyList<DetectedRegion> topWindows = _viewModel.InitialTopLevelWindows
+            .Where(r => r.OwnerWindowHandle != ownHwnd)
             .ToList();
 
         if (topWindows.Count == 0)

@@ -77,6 +77,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         VirtualScreenBounds = virtualBounds;
         Monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _candidates = initialRegions is null ? [] : [.. initialRegions.Where(r => !r.Bounds.IsEmpty)];
+        InitialTopLevelWindows = _candidates.Where(r => r.IsTopLevelWindow).ToList();
 
         CursorPhysicalX = virtualBounds.X + (virtualBounds.Width / 2);
         CursorPhysicalY = virtualBounds.Y + (virtualBounds.Height / 2);
@@ -97,6 +98,9 @@ public sealed class CaptureOverlayViewModel : ObservableObject
 
     /// <summary>接続モニター情報一覧を取得します。</summary>
     public IReadOnlyList<MonitorInfo> Monitors { get; }
+
+    /// <summary>オーバーレイ表示前に検出済みのトップレベルウィンドウ一覧を取得します。</summary>
+    public IReadOnlyList<DetectedRegion> InitialTopLevelWindows { get; }
 
     /// <summary>現在の操作状態を取得します。</summary>
     public OverlayInteractionState State

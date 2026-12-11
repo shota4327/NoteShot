@@ -15,6 +15,9 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
    - 選択範囲外は軽量な 4 枚暗幕（`TopScrimRect` 等）で描画し、`MagnifierImageBuilder` により再利用 `WriteableBitmap`（`19 × 19` ピクセル、アルファ補正付き・8 倍拡大・中心色 `#RRGGBB` 表示）を毎フレームゼロ割り当て更新しています。ルーペ・HUD バッジはモニター端ではみ出す場合に自動フリップします。
 4. **アプリケーション連携（`App.xaml.cs`・`CaptureCoordinator`・`TrayIconService`）**
    - `CaptureCoordinator` へ `IRegionSelectionService` を接続して `CaptureMode.Region` を実行可能にし、`App.xaml.cs` のホットキーイベントおよび `TrayIconService` の新設メニュー項目「領域を選択して撮影」（メニュー閉鎖後に `DispatcherPriority.Background` で起動）から領域選択キャプチャを利用できるようにしました。
+5. **低レベルキーボードフックの専用メッセージループスレッド化（2 回目以降 OS 標準動作化の修正）**
+   - 初回 `PrintScreen` 押下直後に UI スレッド上で同期実行される画面凍結スナップショット取得・XAML ロード・保存処理等により Windows の低レベルフックタイムアウト（`LowLevelHooksTimeout`）を超過してフックがサイレント解除される問題を解消するため、`LowLevelKeyboardHook` を専用バックグラウンドメッセージループスレッド（`NoteShot.LowLevelKeyboardHook`）上で登録・運用するよう改修しました。
+   - あわせて `CaptureOverlayWindow.StartUiAutomationScan()` が `RegionSelectionService` で収集済みのトップレベルウィンドウ一覧（`CaptureOverlayViewModel.InitialTopLevelWindows`）を再利用し、UI スレッド上での二重ウィンドウ列挙を解消しました。
 
 ---
 
@@ -23,6 +26,8 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 | 種別 | パス | 内容 |
 | :--- | :--- | :--- |
 | 編集 | `src/NoteShot/Native/CaptureNativeMethods.cs` | ウィンドウ列挙・DWM クローク・`SetWindowPos`・`SetCursorPos` の P/Invoke 追加 |
+| 編集 | `src/NoteShot/Native/HotkeyNativeMethods.cs` | 専用フックメッセージループ用の `GetMessageW`・`PeekMessageW`・`PostThreadMessageW`・`GetCurrentThreadId` 等を追加 |
+| 編集 | `src/NoteShot/Services/LowLevelKeyboardHook.cs` | 専用バックグラウンドメッセージループスレッドでのフック登録・終了制御へ改修 |
 | 新規 | `src/NoteShot/Models/DetectedRegion.cs` | 自動検出ウィンドウ／UI 要素の物理矩形・Z オーダー保持レコード |
 | 新規 | `src/NoteShot/Models/OverlayInteractionState.cs` | オーバーレイ操作状態列挙型（`Hovering` / `PendingDrag` / `Dragging`） |
 | 編集 | `src/NoteShot/Models/PixelRect.cs` | `FromPoints`・`TranslateClamped`・`ResizeClamped` を追加 |
@@ -40,6 +45,7 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 | 新規 | `tests/NoteShot.Tests/OverlaySelectionCalculatorTests.cs` | 閾値・混在 DPI 変換・モニター端フリップ・Z オーダーヒットテスト・切り抜きの単体テスト（8 ケース） |
 | 新規 | `tests/NoteShot.Tests/CaptureOverlayViewModelTests.cs` | クリック即撮影・逆ドラッグ・右クリック復帰/キャンセル・矢印 1px 微調整・UIA マージのテスト（5 ケース） |
 | 編集 | `tests/NoteShot.Tests/CaptureCoordinatorTests.cs` | `CaptureMode.Region` 確定／キャンセル連携テスト追加（2 ケース） |
+| 新規 | `tests/NoteShot.Tests/LowLevelKeyboardHookTests.cs` | 専用スレッド登録・再更新・アンインストール/再登録・破棄の単体テスト（4 ケース） |
 | 編集 | `Directory.Build.props` | バージョン 4 項目を `0.5.0`（`0.5.0.0`）へ更新 |
 | 編集 | `CHANGELOG.md` | `[0.5.0]` リリースノート追記 |
 | 編集 | `docs/PROJECT.md` | Phase 1 の領域選択オーバーレイ項目を `[x]` へ更新 |
@@ -51,9 +57,9 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 | 検証項目 | コマンド | 結果 |
 | :--- | :--- | :--- |
 | ビルド検証 | `dotnet build NoteShot.sln --no-restore -m:1 --disable-build-servers` | 成功（警告 0、エラー 0） |
-| 単体テスト | `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers` | 成功（合計 126 件: 合格 126、失敗 0、スキップ 0） |
+| 単体テスト | `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers` | 成功（合計 130 件: 合格 130、失敗 0、スキップ 0） |
 
-- 内訳: 既存テスト 105 件 + 新規追加テスト 21 件（`PixelRectTests` +6、`OverlaySelectionCalculatorTests` +8、`CaptureOverlayViewModelTests` +5、`CaptureCoordinatorTests` +2）。
+- 内訳: 既存テスト 105 件 + 新規追加テスト 25 件（`PixelRectTests` +6、`OverlaySelectionCalculatorTests` +8、`CaptureOverlayViewModelTests` +5、`CaptureCoordinatorTests` +2、`LowLevelKeyboardHookTests` +4）。
 - 注記: 実際のデスクトップウィンドウ列挙・UI Automation・モーダルオーバーレイ表示（`ShowDialog` / `SetWindowPos` / `GetCursorPos`）を伴う対話動作は単体テストでは純粋ロジックおよび ViewModel 境界で検証しているため、実機での操作感は下記ポイントをご参照ください。
 
 ---

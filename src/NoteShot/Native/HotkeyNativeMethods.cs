@@ -31,6 +31,12 @@ internal static class HotkeyNativeMethods
     /// <summary>KBDLLHOOKSTRUCT.Flags の Alt キー押下フラグ（LLKHF_ALTDOWN）。</summary>
     internal const uint LlkhfAltDown = 0x00000020u;
 
+    /// <summary>メッセージループ終了メッセージ（WM_QUIT）。</summary>
+    internal const uint WmQuit = 0x0012u;
+
+    /// <summary>キューからメッセージを削除せずに確認する PeekMessage フラグ（PM_NOREMOVE）。</summary>
+    internal const uint PmNoRemove = 0x0000u;
+
     /// <summary>メッセージ専用ウィンドウの親ハンドル（HWND_MESSAGE）。</summary>
     internal static readonly nint HwndMessage = new(-3);
 
@@ -63,6 +69,34 @@ internal static class HotkeyNativeMethods
 
         /// <summary>追加情報。</summary>
         public nuint DwExtraInfo;
+    }
+
+    /// <summary>
+    /// Win32 メッセージ構造体（MSG）を表します。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeMsg
+    {
+        /// <summary>対象ウィンドウハンドル。</summary>
+        public nint Hwnd;
+
+        /// <summary>ウィンドウメッセージ識別子。</summary>
+        public uint Message;
+
+        /// <summary>メッセージ付加情報 WPARAM。</summary>
+        public nint WParam;
+
+        /// <summary>メッセージ付加情報 LPARAM。</summary>
+        public nint LParam;
+
+        /// <summary>メッセージ発生時刻。</summary>
+        public uint Time;
+
+        /// <summary>メッセージ発生時のカーソル X 座標。</summary>
+        public int PtX;
+
+        /// <summary>メッセージ発生時のカーソル Y 座標。</summary>
+        public int PtY;
     }
 
     /// <summary>
@@ -113,4 +147,48 @@ internal static class HotkeyNativeMethods
     /// </summary>
     [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     internal static extern nint GetModuleHandle(string? lpModuleName);
+
+    /// <summary>
+    /// 現在の呼び出し元スレッドの Win32 ネイティブスレッド ID を取得します。
+    /// </summary>
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    internal static extern uint GetCurrentThreadId();
+
+    /// <summary>
+    /// 呼び出し元スレッドのメッセージキューからメッセージを取得します。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "GetMessageW", ExactSpelling = true)]
+    internal static extern int GetMessageW(out NativeMsg lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    /// <summary>
+    /// メッセージキュー内のメッセージを確認します（キュー初期化にも使用）。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "PeekMessageW", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool PeekMessageW(
+        out NativeMsg lpMsg,
+        nint hWnd,
+        uint wMsgFilterMin,
+        uint wMsgFilterMax,
+        uint wRemoveMsg);
+
+    /// <summary>
+    /// 仮想キーメッセージを文字メッセージへ変換します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool TranslateMessage(ref NativeMsg lpMsg);
+
+    /// <summary>
+    /// メッセージをウィンドウプロシージャへディスパッチします。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "DispatchMessageW", ExactSpelling = true)]
+    internal static extern nint DispatchMessageW(ref NativeMsg lpMsg);
+
+    /// <summary>
+    /// 指定されたスレッドのメッセージキューへメッセージをポストします。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "PostThreadMessageW", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool PostThreadMessageW(uint idThread, uint msg, nint wParam, nint lParam);
 }
