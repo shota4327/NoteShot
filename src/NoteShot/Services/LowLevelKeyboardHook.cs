@@ -82,6 +82,11 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
         }
     }
 
+    /// <summary>
+    /// 現在フックが監視対象としているホットキーバインド件数を取得します。
+    /// </summary>
+    public int ActiveBindingCount => _matcher.BindingCount;
+
     /// <inheritdoc />
     public event EventHandler<HotkeyTriggeredEventArgs>? HotkeyTriggered;
 
@@ -136,7 +141,8 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
 
     private bool StartHookThread(out int win32ErrorCode)
     {
-        UninstallCore();
+        // SetBindings で設定済みのバインドを保持したまま既存スレッドのみ停止する
+        StopHookThread();
 
         var startup = new HookStartupState();
         var thread = new Thread(() => RunHookThreadLoop(startup))

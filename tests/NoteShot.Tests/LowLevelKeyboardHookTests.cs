@@ -31,6 +31,7 @@ public sealed class LowLevelKeyboardHookTests
         Assert.True(updated);
         Assert.Equal(0, errorCode);
         Assert.True(hook.IsInstalled);
+        Assert.Equal(1, hook.ActiveBindingCount);
         Assert.NotNull(hook.HookManagedThreadId);
         Assert.NotEqual(Environment.CurrentManagedThreadId, hook.HookManagedThreadId);
     }
@@ -56,6 +57,7 @@ public sealed class LowLevelKeyboardHookTests
         Assert.True(updated);
         Assert.Equal(0, errorCode);
         Assert.True(hook.IsInstalled);
+        Assert.Equal(2, hook.ActiveBindingCount);
         Assert.Equal(initialThreadId, hook.HookManagedThreadId);
     }
 
@@ -71,6 +73,7 @@ public sealed class LowLevelKeyboardHookTests
         hook.Uninstall();
 
         Assert.False(hook.IsInstalled);
+        Assert.Equal(0, hook.ActiveBindingCount);
         Assert.Null(hook.HookManagedThreadId);
 
         bool reinstalled = hook.TryUpdateBindings(CreateSampleBindings(), out int errorCode);
@@ -78,6 +81,7 @@ public sealed class LowLevelKeyboardHookTests
         Assert.True(reinstalled);
         Assert.Equal(0, errorCode);
         Assert.True(hook.IsInstalled);
+        Assert.Equal(1, hook.ActiveBindingCount);
         Assert.NotNull(hook.HookManagedThreadId);
     }
 
@@ -95,13 +99,16 @@ public sealed class LowLevelKeyboardHookTests
         Assert.True(cleared);
         Assert.Equal(0, errorCode);
         Assert.False(hook.IsInstalled);
+        Assert.Equal(0, hook.ActiveBindingCount);
         Assert.Null(hook.HookManagedThreadId);
 
         Assert.True(hook.TryUpdateBindings(CreateSampleBindings(), out _));
+        Assert.Equal(1, hook.ActiveBindingCount);
         hook.Dispose();
         hook.Dispose();
 
         Assert.False(hook.IsInstalled);
+        Assert.Equal(0, hook.ActiveBindingCount);
         Assert.Null(hook.HookManagedThreadId);
         Assert.Throws<ObjectDisposedException>(() => hook.TryUpdateBindings(CreateSampleBindings(), out _));
     }
