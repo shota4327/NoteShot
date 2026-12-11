@@ -31,6 +31,11 @@ public sealed class HotkeySettings
     public const string DefaultDelayedCapture = "Ctrl+Shift+PrintScreen";
 
     /// <summary>
+    /// ワークスペース履歴ウィンドウ開閉の既定ホットキー。
+    /// </summary>
+    public const string DefaultOpenWorkspace = "Ctrl+Alt+H";
+
+    /// <summary>
     /// 領域指定キャプチャのホットキー文字列を取得または設定します。
     /// </summary>
     public string Region { get; set; } = DefaultRegion;
@@ -56,6 +61,11 @@ public sealed class HotkeySettings
     public string DelayedCapture { get; set; } = DefaultDelayedCapture;
 
     /// <summary>
+    /// ワークスペース履歴ウィンドウ開閉のホットキー文字列を取得または設定します。
+    /// </summary>
+    public string OpenWorkspace { get; set; } = DefaultOpenWorkspace;
+
+    /// <summary>
     /// Windows 11 等の PrintScreen 競合回避のため低レベルキーボードフックを使用するかを取得または設定します。
     /// </summary>
     public bool UseLowLevelKeyboardHook { get; set; } = true;
@@ -76,6 +86,7 @@ public sealed class HotkeySettings
         FullScreen = NormalizeHotkey(FullScreen, DefaultFullScreen);
         LastRegion = NormalizeHotkey(LastRegion, DefaultLastRegion);
         DelayedCapture = NormalizeHotkey(DelayedCapture, DefaultDelayedCapture);
+        OpenWorkspace = NormalizeHotkey(OpenWorkspace, DefaultOpenWorkspace);
     }
 
     private static string NormalizeHotkey(string? value, string fallback)

@@ -1,5 +1,9 @@
+using System.Collections.Specialized;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
+using WpfClipboard = System.Windows.Clipboard;
+using WpfDataObject = System.Windows.DataObject;
 
 namespace NoteShot.Services;
 
@@ -21,6 +25,13 @@ public interface IClipboardService
     /// <param name="text">コピー対象の文字列。</param>
     /// <returns>コピーに成功した場合は <see langword="true"/>。</returns>
     bool TrySetText(string text);
+
+    /// <summary>
+    /// 指定された画像ファイルをフル解像度画像およびファイルドロップ形式でクリップボードへ設定します。
+    /// </summary>
+    /// <param name="filePath">コピー対象の画像ファイルパス。</param>
+    /// <returns>コピーに成功した場合は <see langword="true"/>。</returns>
+    bool TrySetImageFile(string filePath);
 }
 
 /// <summary>
@@ -35,14 +46,62 @@ public sealed class ClipboardService : IClipboardService
     public bool TrySetImage(BitmapSource image)
     {
         ArgumentNullException.ThrowIfNull(image);
-        return ExecuteOnStaWithRetry(() => System.Windows.Clipboard.SetImage(image));
+        return ExecuteOnStaWithRetry(() => WpfClipboard.SetImage(image));
     }
 
     /// <inheritdoc />
     public bool TrySetText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return ExecuteOnStaWithRetry(() => System.Windows.Clipboard.SetText(text));
+        return ExecuteOnStaWithRetry(() => WpfClipboard.SetText(text));
+    }
+
+    /// <inheritdoc />
+    public bool TrySetImageFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return false;
+        }
+
+        string fullPath = Path.GetFullPath(filePath);
+        BitmapSource? image = LoadFullResolutionImage(fullPath);
+        if (image is null)
+        {
+            return false;
+        }
+
+        return ExecuteOnStaWithRetry(() =>
+        {
+            var dataObject = new WpfDataObject();
+            dataObject.SetImage(image);
+            dataObject.SetFileDropList(new StringCollection { fullPath });
+            WpfClipboard.SetDataObject(dataObject, copy: true);
+        });
+    }
+
+    private static BitmapSource? LoadFullResolutionImage(string filePath)
+    {
+        try
+        {
+            using var stream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static bool ExecuteOnStaWithRetry(Action clipboardAction)

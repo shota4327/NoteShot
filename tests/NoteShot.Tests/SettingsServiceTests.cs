@@ -69,7 +69,9 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Null(settings.MaxHistoryDays);
         Assert.True(settings.DeleteToRecycleBin);
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
+        Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
         Assert.True(settings.Hotkeys.UseLowLevelKeyboardHook);
+        Assert.Null(settings.WorkspaceWindowBounds);
     }
 
     /// <summary>
@@ -104,8 +106,10 @@ public sealed class SettingsServiceTests : IDisposable
                 FullScreen = "Ctrl+Alt+F",
                 LastRegion = "Ctrl+Alt+L",
                 DelayedCapture = "Ctrl+Alt+D",
+                OpenWorkspace = "Ctrl+Alt+W",
                 UseLowLevelKeyboardHook = false
-            }
+            },
+            WorkspaceWindowBounds = new WorkspaceWindowBounds(120, 80, 520, 680)
         };
 
         service.Save(original);
@@ -132,7 +136,9 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(original.Hotkeys.FullScreen, loaded.Hotkeys.FullScreen);
         Assert.Equal(original.Hotkeys.LastRegion, loaded.Hotkeys.LastRegion);
         Assert.Equal(original.Hotkeys.DelayedCapture, loaded.Hotkeys.DelayedCapture);
+        Assert.Equal(original.Hotkeys.OpenWorkspace, loaded.Hotkeys.OpenWorkspace);
         Assert.Equal(original.Hotkeys.UseLowLevelKeyboardHook, loaded.Hotkeys.UseLowLevelKeyboardHook);
+        Assert.Equal(original.WorkspaceWindowBounds, loaded.WorkspaceWindowBounds);
     }
 
     /// <summary>
@@ -191,8 +197,15 @@ public sealed class SettingsServiceTests : IDisposable
               "DelaySeconds": {{rawDelaySeconds}},
               "MaxHistoryCount": 0,
               "MaxHistoryDays": -5,
+              "WorkspaceWindowBounds": {
+                "Left": 100,
+                "Top": 100,
+                "Width": 10,
+                "Height": 10
+              },
               "Hotkeys": {
-                "Region": ""
+                "Region": "",
+                "OpenWorkspace": "   "
               }
             }
             """;
@@ -207,7 +220,9 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(expectedDelaySeconds, settings.DelaySeconds);
         Assert.Null(settings.MaxHistoryCount);
         Assert.Null(settings.MaxHistoryDays);
+        Assert.Null(settings.WorkspaceWindowBounds);
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
+        Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
     }
 
     /// <summary>

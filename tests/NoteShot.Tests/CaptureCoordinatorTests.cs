@@ -299,6 +299,44 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(0, notificationService.CallCount);
     }
 
+    /// <summary>
+    /// 保持上限設定時に撮影完了後に自動整理が実行され、完了イベントが発火されることを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_WithRetentionLimit_PrunesHistoryAndRaisesCaptureCompleted()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            FullScreenResult = new CaptureResult(
+                image,
+                new PixelRect(0, 0, 1280, 720),
+                CaptureMode.FullScreen,
+                "FullScreen",
+                new DateTimeOffset(2026, 12, 11, 21, 30, 0, TimeSpan.FromHours(9)))
+        };
+        var saveService = new FakeSaveService(@"C:\Captures\latest.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var workspaceService = new FakeWorkspaceService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            workspaceService: workspaceService,
+            saveDirectoryResolver: _ => @"C:\Captures");
+        var settings = new AppSettings { MaxHistoryCount = 10 };
+
+        CaptureResult? eventResult = null;
+        coordinator.CaptureCompleted += (_, r) => eventResult = r;
+
+        CaptureResult? result = coordinator.ExecuteCapture(CaptureMode.FullScreen, settings);
+
+        Assert.NotNull(result);
+        Assert.Equal(result, eventResult);
+        Assert.Equal(1, workspaceService.PruneCallCount);
+        Assert.Equal(@"C:\Captures", workspaceService.LastPrunedDirectory);
+    }
+
     private static BitmapSource CreateDummyBitmap()
     {
         byte[] pixels = [255, 255, 255, 255];
@@ -354,6 +392,28 @@ public sealed class CaptureCoordinatorTests
             SetTextCallCount++;
             LastCopiedText = text;
             return returnSuccess;
+        }
+
+        public bool TrySetImageFile(string filePath) => returnSuccess;
+    }
+
+    private sealed class FakeWorkspaceService : IWorkspaceService
+    {
+        public int PruneCallCount { get; private set; }
+        public string? LastPrunedDirectory { get; private set; }
+
+        public IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath) => [];
+
+        public WorkspaceRenameResult RenameItem(WorkspaceItem item, string newDisplayName) =>
+            new(false, null, "unused");
+
+        public bool DeleteItem(string filePath, bool moveToRecycleBin) => false;
+
+        public WorkspacePruneResult PruneHistory(string directoryPath, AppSettings settings, DateTimeOffset? now = null)
+        {
+            PruneCallCount++;
+            LastPrunedDirectory = directoryPath;
+            return new WorkspacePruneResult(0, []);
         }
     }
 

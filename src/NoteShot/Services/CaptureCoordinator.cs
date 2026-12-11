@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
 
@@ -14,6 +15,8 @@ public sealed class CaptureCoordinator
     private readonly IRegionSelectionService? _regionSelectionService;
     private readonly IQrCodeService? _qrCodeService;
     private readonly INotificationService? _notificationService;
+    private readonly IWorkspaceService? _workspaceService;
+    private readonly Func<AppSettings, string>? _saveDirectoryResolver;
 
     /// <summary>
     /// <see cref="CaptureCoordinator"/> クラスの新しいインスタンスを初期化します。
@@ -24,13 +27,17 @@ public sealed class CaptureCoordinator
     /// <param name="regionSelectionService">領域選択オーバーレイサービス（省略可）。</param>
     /// <param name="qrCodeService">QR コード解析サービス（省略可）。</param>
     /// <param name="notificationService">完了通知サービス（省略可）。</param>
+    /// <param name="workspaceService">履歴自動整理用ワークスペースサービス（省略可）。</param>
+    /// <param name="saveDirectoryResolver">保存先ディレクトリ解決関数（省略可）。</param>
     public CaptureCoordinator(
         ICaptureService captureService,
         ICaptureSaveService saveService,
         IClipboardService clipboardService,
         IRegionSelectionService? regionSelectionService = null,
         IQrCodeService? qrCodeService = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IWorkspaceService? workspaceService = null,
+        Func<AppSettings, string>? saveDirectoryResolver = null)
     {
         _captureService = captureService ?? throw new ArgumentNullException(nameof(captureService));
         _saveService = saveService ?? throw new ArgumentNullException(nameof(saveService));
@@ -38,7 +45,14 @@ public sealed class CaptureCoordinator
         _regionSelectionService = regionSelectionService;
         _qrCodeService = qrCodeService;
         _notificationService = notificationService;
+        _workspaceService = workspaceService;
+        _saveDirectoryResolver = saveDirectoryResolver;
     }
+
+    /// <summary>
+    /// キャプチャおよび保存処理が正常に完了したときに発生します。
+    /// </summary>
+    public event EventHandler<CaptureResult>? CaptureCompleted;
 
     /// <summary>
     /// 直近で成功したキャプチャ結果を取得します。
@@ -83,12 +97,41 @@ public sealed class CaptureCoordinator
 
         LastCaptureResult = completedResult;
 
+        PruneHistoryIfConfigured(savedFilePath, settings);
+
         if (settings.ShowCompletionNotification)
         {
             _notificationService?.ShowCaptureCompleted(completedResult);
         }
 
+        CaptureCompleted?.Invoke(this, completedResult);
         return completedResult;
+    }
+
+    private void PruneHistoryIfConfigured(string savedFilePath, AppSettings settings)
+    {
+        if (_workspaceService is null)
+        {
+            return;
+        }
+
+        if (settings.MaxHistoryCount is not > 0 && settings.MaxHistoryDays is not > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            string? directory = _saveDirectoryResolver?.Invoke(settings) ?? Path.GetDirectoryName(savedFilePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                _workspaceService.PruneHistory(directory, settings);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 自動整理の単発失敗で撮影完了フローを中断しない
+        }
     }
 
     private CaptureResult? CaptureByMode(CaptureMode mode, AppSettings settings)
