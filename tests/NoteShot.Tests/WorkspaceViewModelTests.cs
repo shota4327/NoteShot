@@ -7,7 +7,7 @@ using Xunit;
 namespace NoteShot.Tests;
 
 /// <summary>
-/// <see cref="WorkspaceViewModel"/> の履歴読み込み・検索・ファイル操作コマンドに関する単体テストです。
+/// <see cref="WorkspaceViewModel"/> の履歴読み込み・グループ構築・ファイル操作コマンドに関する単体テストです。
 /// </summary>
 public sealed class WorkspaceViewModelTests
 {
@@ -15,10 +15,10 @@ public sealed class WorkspaceViewModelTests
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 11, 21, 0, 0, Jst);
 
     /// <summary>
-    /// 履歴読み込みとインクリメンタル検索によってグループ表示行および件数サマリが更新されることを検証します。
+    /// 履歴読み込みによってグループ表示行および件数・空状態フラグが更新されることを検証します。
     /// </summary>
     [Fact]
-    public void RefreshAndSearch_UpdatesDisplayRowsAndCounts()
+    public void Refresh_UpdatesDisplayRowsAndEmptyState()
     {
         var workspace = new FakeWorkspaceService(
         [
@@ -30,27 +30,20 @@ public sealed class WorkspaceViewModelTests
         viewModel.Refresh();
 
         Assert.Equal(2, viewModel.TotalItemCount);
-        Assert.Equal(2, viewModel.FilteredItemCount);
-        Assert.Equal("2 件", viewModel.CountSummaryText);
         Assert.False(viewModel.IsEmpty);
         Assert.Equal(4, viewModel.DisplayRows.Count);
+        WorkspaceGroupHeaderRow todayHeader = Assert.IsType<WorkspaceGroupHeaderRow>(viewModel.DisplayRows[0]);
+        Assert.Equal("今日", todayHeader.Title);
+        WorkspaceGroupHeaderRow yesterdayHeader = Assert.IsType<WorkspaceGroupHeaderRow>(viewModel.DisplayRows[2]);
+        Assert.Equal("昨日", yesterdayHeader.Title);
 
-        viewModel.SearchQuery = "login";
+        var emptyWorkspace = new FakeWorkspaceService([]);
+        WorkspaceViewModel emptyViewModel = CreateViewModel(emptyWorkspace, out _, out _, out _);
+        emptyViewModel.Refresh();
 
-        Assert.Equal(2, viewModel.TotalItemCount);
-        Assert.Equal(1, viewModel.FilteredItemCount);
-        Assert.Equal("1 / 2 件", viewModel.CountSummaryText);
-        Assert.True(viewModel.HasSearchQuery);
-        Assert.False(viewModel.IsSearchEmpty);
-        Assert.Equal(2, viewModel.DisplayRows.Count);
-
-        viewModel.SearchQuery = "unknown_word";
-        Assert.True(viewModel.IsSearchEmpty);
-        Assert.Empty(viewModel.DisplayRows);
-
-        viewModel.ClearSearch();
-        Assert.Equal(string.Empty, viewModel.SearchQuery);
-        Assert.Equal(2, viewModel.FilteredItemCount);
+        Assert.Equal(0, emptyViewModel.TotalItemCount);
+        Assert.True(emptyViewModel.IsEmpty);
+        Assert.Empty(emptyViewModel.DisplayRows);
     }
 
     /// <summary>

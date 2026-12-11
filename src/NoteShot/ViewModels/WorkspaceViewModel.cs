@@ -8,7 +8,7 @@ using NoteShot.Services;
 namespace NoteShot.ViewModels;
 
 /// <summary>
-/// ワークスペース履歴ウィンドウの状態・検索・ファイル管理コマンドを制御する ViewModel です。
+/// ワークスペース履歴ウィンドウのサムネイル一覧表示およびファイル管理コマンドを制御する ViewModel です。
 /// </summary>
 public sealed partial class WorkspaceViewModel : ObservableObject
 {
@@ -25,9 +25,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     private List<WorkspaceItemViewModel> _visibleItems = [];
 
     [ObservableProperty]
-    private string _searchQuery = string.Empty;
-
-    [ObservableProperty]
     private WorkspaceItemViewModel? _selectedItem;
 
     [ObservableProperty]
@@ -37,22 +34,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     private int _totalItemCount;
 
     [ObservableProperty]
-    private int _filteredItemCount;
-
-    [ObservableProperty]
     private bool _isEmpty = true;
-
-    [ObservableProperty]
-    private bool _isSearchEmpty;
-
-    [ObservableProperty]
-    private bool _hasSearchQuery;
-
-    [ObservableProperty]
-    private string _statusMessage = "準備完了";
-
-    [ObservableProperty]
-    private string _countSummaryText = "0 件";
 
     /// <summary>
     /// <see cref="WorkspaceViewModel"/> クラスの新しいインスタンスを初期化します。
@@ -109,13 +91,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         _allItems = [.. _workspaceService.LoadItems(saveDirectory)];
         PruneStaleItemViewModels();
         RebuildVisibleRows(previousSelectedPath);
-
-        if (SelectedItem is null)
-        {
-            StatusMessage = TotalItemCount == 0
-                ? "保存されたスクリーンショットはまだありません"
-                : $"{TotalItemCount} 件のスクリーンショットを読み込みました";
-        }
     }
 
     /// <summary>
@@ -156,10 +131,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
             return;
         }
 
-        bool opened = _externalLauncherService.TryOpenFile(item.Item.FilePath);
-        StatusMessage = opened
-            ? $"{item.FileName} を開きました"
-            : "ファイルを開けませんでした";
+        _externalLauncherService.TryOpenFile(item.Item.FilePath);
     }
 
     /// <summary>
@@ -175,10 +147,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
             return;
         }
 
-        bool copied = _clipboardService.TrySetImageFile(item.Item.FilePath);
-        StatusMessage = copied
-            ? $"{item.FileName} をクリップボードへコピーしました"
-            : "クリップボードへのコピーに失敗しました";
+        _clipboardService.TrySetImageFile(item.Item.FilePath);
     }
 
     /// <summary>
@@ -198,7 +167,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         SelectedItem = item;
         item.EditingName = item.Item.DisplayName;
         item.IsRenaming = true;
-        StatusMessage = "新しい名前を入力して Enter で確定、Esc でキャンセルします";
     }
 
     /// <summary>
@@ -222,7 +190,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
 
         if (!result.Succeeded || result.RenamedItem is null)
         {
-            StatusMessage = result.ErrorMessage ?? "名前を変更できませんでした";
             return;
         }
 
@@ -236,7 +203,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         }
 
         RebuildVisibleRows(result.RenamedItem.FilePath);
-        StatusMessage = $"名前を {result.RenamedItem.FileName} に変更しました";
     }
 
     /// <summary>
@@ -265,11 +231,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
             }
         }
 
-        if (cancelled)
-        {
-            StatusMessage = "名前の変更をキャンセルしました";
-        }
-
         return cancelled;
     }
 
@@ -288,12 +249,10 @@ public sealed partial class WorkspaceViewModel : ObservableObject
 
         AppSettings settings = _settingsAccessor();
         string filePath = item.Item.FilePath;
-        string fileName = item.FileName;
         string? nextSelectionPath = FindNeighborPath(filePath);
 
         if (!_workspaceService.DeleteItem(filePath, settings.DeleteToRecycleBin))
         {
-            StatusMessage = "ファイルを削除できませんでした";
             return;
         }
 
@@ -302,9 +261,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         _allItems.RemoveAll(x => string.Equals(x.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
 
         RebuildVisibleRows(nextSelectionPath);
-        StatusMessage = settings.DeleteToRecycleBin
-            ? $"{fileName} をごみ箱へ移動しました"
-            : $"{fileName} を削除しました";
     }
 
     /// <summary>
@@ -320,10 +276,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
             return;
         }
 
-        bool revealed = _externalLauncherService.TryRevealInExplorer(item.Item.FilePath);
-        StatusMessage = revealed
-            ? "エクスプローラーで表示しました"
-            : "エクスプローラーで表示できませんでした";
+        _externalLauncherService.TryRevealInExplorer(item.Item.FilePath);
     }
 
     /// <summary>
@@ -339,26 +292,10 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StatusMessage = "保存先フォルダを作成できませんでした";
             return;
         }
 
-        bool opened = _externalLauncherService.TryOpenDirectory(saveDirectory);
-        StatusMessage = opened
-            ? "保存先フォルダを開きました"
-            : "保存先フォルダを開けませんでした";
-    }
-
-    /// <summary>
-    /// 検索キーワードをクリアします。
-    /// </summary>
-    [RelayCommand]
-    public void ClearSearch()
-    {
-        if (!string.IsNullOrEmpty(SearchQuery))
-        {
-            SearchQuery = string.Empty;
-        }
+        _externalLauncherService.TryOpenDirectory(saveDirectory);
     }
 
     /// <summary>
@@ -368,12 +305,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public void RequestCaptureRegion()
     {
         CaptureRegionRequested?.Invoke(this, EventArgs.Empty);
-    }
-
-    partial void OnSearchQueryChanged(string value)
-    {
-        HasSearchQuery = !string.IsNullOrWhiteSpace(value);
-        RebuildVisibleRows(SelectedItem?.Item.FilePath);
     }
 
     partial void OnSelectedItemChanged(WorkspaceItemViewModel? oldValue, WorkspaceItemViewModel? newValue)
@@ -390,16 +321,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         if (newValue is not null)
         {
             newValue.IsSelected = true;
-            StatusMessage = $"{newValue.FileName} · {newValue.FileSizeText} · {newValue.TimeAndFormatText}";
         }
     }
 
     private void RebuildVisibleRows(string? preferredSelectedPath)
     {
-        IReadOnlyList<WorkspaceGroup> groups = WorkspaceQueryService.FilterAndGroup(
-            _allItems,
-            SearchQuery,
-            _clock());
+        IReadOnlyList<WorkspaceGroup> groups = WorkspaceQueryService.GroupItems(_allItems, _clock());
 
         _visibleItems = [];
         IReadOnlyList<WorkspaceDisplayRow> rows = WorkspaceRowBuilder.BuildRows(
@@ -417,21 +344,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject
             }
         }
 
-        UpdateCountsAndEmptyStates();
-        RestoreSelection(preferredSelectedPath);
-    }
-
-    private void UpdateCountsAndEmptyStates()
-    {
         TotalItemCount = _allItems.Count;
-        FilteredItemCount = _visibleItems.Count;
-        HasSearchQuery = !string.IsNullOrWhiteSpace(SearchQuery);
         IsEmpty = TotalItemCount == 0;
-        IsSearchEmpty = TotalItemCount > 0 && FilteredItemCount == 0;
-
-        CountSummaryText = HasSearchQuery
-            ? $"{FilteredItemCount} / {TotalItemCount} 件"
-            : $"{TotalItemCount} 件";
+        RestoreSelection(preferredSelectedPath);
     }
 
     private void RestoreSelection(string? preferredSelectedPath)

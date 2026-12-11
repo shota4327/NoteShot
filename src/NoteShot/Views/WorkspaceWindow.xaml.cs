@@ -1,13 +1,15 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using NoteShot.Models;
 using NoteShot.Services;
 using NoteShot.ViewModels;
+using WpfButtonBase = System.Windows.Controls.Primitives.ButtonBase;
 using WpfDataFormats = System.Windows.DataFormats;
 using WpfDataObject = System.Windows.DataObject;
 using WpfDragDrop = System.Windows.DragDrop;
@@ -16,13 +18,14 @@ using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
 using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
 using WpfPoint = System.Windows.Point;
+using WpfScrollBar = System.Windows.Controls.Primitives.ScrollBar;
 using WpfTextBox = System.Windows.Controls.TextBox;
 using WpfWindow = System.Windows.Window;
 
 namespace NoteShot.Views;
 
 /// <summary>
-/// 撮影したスクリーンショット履歴をサムネイル一覧で管理・再利用するパネル型ワークスペースウィンドウです。
+/// 撮影したスクリーンショット履歴をサムネイル一覧で管理・再利用するフレームレスパネル型ワークスペースウィンドウです。
 /// </summary>
 public partial class WorkspaceWindow : WpfWindow
 {
@@ -33,11 +36,15 @@ public partial class WorkspaceWindow : WpfWindow
     private readonly Func<WorkspaceWindowBounds?> _savedBoundsAccessor;
     private readonly Action<WorkspaceWindowBounds> _boundsSaver;
     private readonly DispatcherTimer _watcherDebounceTimer;
+    private readonly DispatcherTimer _autoHideDelayTimer;
 
     private FileSystemWatcher? _directoryWatcher;
     private string? _watchedDirectory;
     private WpfPoint? _dragOrigin;
     private WorkspaceItemViewModel? _dragTargetItem;
+    private int _fadeGeneration;
+    private bool _isContextMenuOpen;
+    private bool _isDragging;
     private bool _hasInitializedBounds;
     private bool _isCleanedUp;
 
@@ -73,8 +80,16 @@ public partial class WorkspaceWindow : WpfWindow
         };
         _watcherDebounceTimer.Tick += OnWatcherDebounceTimerTick;
 
+        _autoHideDelayTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = WorkspaceAutoHidePolicy.DisplayDuration
+        };
+        _autoHideDelayTimer.Tick += OnAutoHideDelayTimerTick;
+
         SizeChanged += OnWindowSizeChanged;
         PreviewKeyDown += OnWindowPreviewKeyDown;
+        MouseEnter += OnWindowMouseEnter;
+        MouseLeave += OnWindowMouseLeave;
     }
 
     /// <summary>
@@ -82,6 +97,7 @@ public partial class WorkspaceWindow : WpfWindow
     /// </summary>
     public void ShowAndActivate()
     {
+        ResetOpacityAndStopAutoHide();
         EnsurePlacementRestored();
         _viewModel.Refresh();
         EnsureDirectoryWatcherStarted();
@@ -104,6 +120,8 @@ public partial class WorkspaceWindow : WpfWindow
         Topmost = true;
         Topmost = wasTopmost;
         Focus();
+
+        ScheduleAutoHideIfEligible();
     }
 
     /// <summary>
@@ -131,12 +149,17 @@ public partial class WorkspaceWindow : WpfWindow
         }
 
         _isCleanedUp = true;
+        ResetOpacityAndStopAutoHide();
         PersistCurrentBounds();
 
+        _autoHideDelayTimer.Tick -= OnAutoHideDelayTimerTick;
         _watcherDebounceTimer.Stop();
         _watcherDebounceTimer.Tick -= OnWatcherDebounceTimerTick;
+
         SizeChanged -= OnWindowSizeChanged;
         PreviewKeyDown -= OnWindowPreviewKeyDown;
+        MouseEnter -= OnWindowMouseEnter;
+        MouseLeave -= OnWindowMouseLeave;
 
         DisposeDirectoryWatcher();
     }
@@ -157,9 +180,93 @@ public partial class WorkspaceWindow : WpfWindow
 
     private void HideAndSaveBounds()
     {
+        ResetOpacityAndStopAutoHide();
         _viewModel.CancelRename();
         PersistCurrentBounds();
         Hide();
+    }
+
+    private void OnCloseButtonClick(object sender, RoutedEventArgs e)
+    {
+        HideAndSaveBounds();
+    }
+
+    private void OnWindowMouseEnter(object sender, WpfMouseEventArgs e)
+    {
+        PauseAutoHideAndRestoreOpacity();
+    }
+
+    private void OnWindowMouseLeave(object sender, WpfMouseEventArgs e)
+    {
+        ScheduleAutoHideIfEligible();
+    }
+
+    private void OnCardContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        _isContextMenuOpen = true;
+        PauseAutoHideAndRestoreOpacity();
+    }
+
+    private void OnCardContextMenuClosed(object sender, RoutedEventArgs e)
+    {
+        _isContextMenuOpen = false;
+        ScheduleAutoHideIfEligible();
+    }
+
+    private bool IsAutoHidePaused()
+    {
+        bool isRenaming = _viewModel.SelectedItem?.IsRenaming == true;
+        return WorkspaceAutoHidePolicy.ShouldPause(
+            IsMouseOver,
+            _isContextMenuOpen,
+            isRenaming,
+            _isDragging);
+    }
+
+    private void PauseAutoHideAndRestoreOpacity()
+    {
+        ResetOpacityAndStopAutoHide();
+    }
+
+    private void ResetOpacityAndStopAutoHide()
+    {
+        _fadeGeneration++;
+        _autoHideDelayTimer.Stop();
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1.0;
+    }
+
+    private void ScheduleAutoHideIfEligible()
+    {
+        if (_isCleanedUp || !IsVisible || IsAutoHidePaused())
+        {
+            return;
+        }
+
+        _autoHideDelayTimer.Stop();
+        _autoHideDelayTimer.Interval = WorkspaceAutoHidePolicy.DisplayDuration;
+        _autoHideDelayTimer.Start();
+    }
+
+    private void OnAutoHideDelayTimerTick(object? sender, EventArgs e)
+    {
+        _autoHideDelayTimer.Stop();
+        if (_isCleanedUp || !IsVisible || IsAutoHidePaused())
+        {
+            return;
+        }
+
+        int generation = ++_fadeGeneration;
+        var fadeOut = new DoubleAnimation(Opacity, 0.0, WorkspaceAutoHidePolicy.FadeOutDuration);
+        fadeOut.Completed += (_, _) =>
+        {
+            if (!_isCleanedUp
+                && WorkspaceAutoHidePolicy.CanCompleteAutoHide(generation, _fadeGeneration, IsVisible, IsAutoHidePaused()))
+            {
+                HideAndSaveBounds();
+            }
+        };
+        BeginAnimation(OpacityProperty, fadeOut);
     }
 
     private void EnsurePlacementRestored()
@@ -214,14 +321,6 @@ public partial class WorkspaceWindow : WpfWindow
 
     private void OnWindowPreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
-        if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-        {
-            SearchTextBox.Focus();
-            SearchTextBox.SelectAll();
-            e.Handled = true;
-            return;
-        }
-
         if (e.Key == Key.F5)
         {
             _viewModel.Refresh();
@@ -231,11 +330,6 @@ public partial class WorkspaceWindow : WpfWindow
 
         if (Keyboard.FocusedElement is WpfTextBox)
         {
-            if (e.Key == Key.Escape && ReferenceEquals(Keyboard.FocusedElement, SearchTextBox))
-            {
-                HandleEscapeKey();
-                e.Handled = true;
-            }
             return;
         }
 
@@ -273,16 +367,127 @@ public partial class WorkspaceWindow : WpfWindow
     {
         if (_viewModel.TryCancelRename())
         {
-            return;
-        }
-
-        if (_viewModel.HasSearchQuery)
-        {
-            _viewModel.ClearSearch();
+            ScheduleAutoHideIfEligible();
             return;
         }
 
         HideAndSaveBounds();
+    }
+
+    private void OnSurfaceMouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        if (e.OriginalSource is DependencyObject source && IsInteractiveSurfaceElement(source))
+        {
+            return;
+        }
+
+        try
+        {
+            _isDragging = true;
+            PauseAutoHideAndRestoreOpacity();
+            DragMove();
+        }
+        finally
+        {
+            _isDragging = false;
+            ScheduleAutoHideIfEligible();
+        }
+    }
+
+    private static bool IsInteractiveSurfaceElement(DependencyObject source)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (current is WpfButtonBase or WpfScrollBar or Thumb or WpfTextBox)
+            {
+                return true;
+            }
+
+            if (current is FrameworkElement { DataContext: WorkspaceItemViewModel })
+            {
+                return true;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
+    private void OnResizeThumbDragStarted(object sender, DragStartedEventArgs e)
+    {
+        _isDragging = true;
+        PauseAutoHideAndRestoreOpacity();
+    }
+
+    private void OnResizeThumbDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _isDragging = false;
+        ScheduleAutoHideIfEligible();
+    }
+
+    private void OnLeftResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyHorizontalLeftResize(e.HorizontalChange);
+
+    private void OnRightResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyHorizontalRightResize(e.HorizontalChange);
+
+    private void OnTopResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyVerticalTopResize(e.VerticalChange);
+
+    private void OnBottomResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyVerticalBottomResize(e.VerticalChange);
+
+    private void OnTopLeftResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        ApplyHorizontalLeftResize(e.HorizontalChange);
+        ApplyVerticalTopResize(e.VerticalChange);
+    }
+
+    private void OnTopRightResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        ApplyHorizontalRightResize(e.HorizontalChange);
+        ApplyVerticalTopResize(e.VerticalChange);
+    }
+
+    private void OnBottomLeftResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        ApplyHorizontalLeftResize(e.HorizontalChange);
+        ApplyVerticalBottomResize(e.VerticalChange);
+    }
+
+    private void OnBottomRightResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        ApplyHorizontalRightResize(e.HorizontalChange);
+        ApplyVerticalBottomResize(e.VerticalChange);
+    }
+
+    private void ApplyHorizontalLeftResize(double delta)
+    {
+        double nextWidth = Math.Max(MinWidth, Width - delta);
+        double appliedDelta = Width - nextWidth;
+        Left += appliedDelta;
+        Width = nextWidth;
+    }
+
+    private void ApplyHorizontalRightResize(double delta)
+    {
+        Width = Math.Max(MinWidth, Width + delta);
+    }
+
+    private void ApplyVerticalTopResize(double delta)
+    {
+        double nextHeight = Math.Max(MinHeight, Height - delta);
+        double appliedDelta = Height - nextHeight;
+        Top += appliedDelta;
+        Height = nextHeight;
+    }
+
+    private void ApplyVerticalBottomResize(double delta)
+    {
+        Height = Math.Max(MinHeight, Height + delta);
     }
 
     private void OnThumbnailCardLoaded(object sender, RoutedEventArgs e)
@@ -364,8 +569,18 @@ public partial class WorkspaceWindow : WpfWindow
             return;
         }
 
-        var dataObject = new WpfDataObject(WpfDataFormats.FileDrop, new[] { filePath });
-        WpfDragDrop.DoDragDrop(dragSource, dataObject, WpfDragDropEffects.Copy);
+        try
+        {
+            _isDragging = true;
+            PauseAutoHideAndRestoreOpacity();
+            var dataObject = new WpfDataObject(WpfDataFormats.FileDrop, new[] { filePath });
+            WpfDragDrop.DoDragDrop(dragSource, dataObject, WpfDragDropEffects.Copy);
+        }
+        finally
+        {
+            _isDragging = false;
+            ScheduleAutoHideIfEligible();
+        }
     }
 
     private void OnThumbnailCardMouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
@@ -386,6 +601,7 @@ public partial class WorkspaceWindow : WpfWindow
     {
         if (sender is WpfTextBox textBox && e.NewValue is true)
         {
+            PauseAutoHideAndRestoreOpacity();
             Dispatcher.BeginInvoke(
                 DispatcherPriority.Input,
                 () =>
@@ -393,6 +609,10 @@ public partial class WorkspaceWindow : WpfWindow
                     textBox.Focus();
                     textBox.SelectAll();
                 });
+        }
+        else if (e.NewValue is false)
+        {
+            ScheduleAutoHideIfEligible();
         }
     }
 
@@ -406,11 +626,13 @@ public partial class WorkspaceWindow : WpfWindow
         if (e.Key == Key.Enter)
         {
             _viewModel.CommitRename(itemVm);
+            ScheduleAutoHideIfEligible();
             e.Handled = true;
         }
         else if (e.Key == Key.Escape)
         {
             _viewModel.CancelRename();
+            ScheduleAutoHideIfEligible();
             e.Handled = true;
         }
     }
@@ -420,6 +642,7 @@ public partial class WorkspaceWindow : WpfWindow
         if (sender is WpfTextBox { DataContext: WorkspaceItemViewModel itemVm } && itemVm.IsRenaming)
         {
             _viewModel.CommitRename(itemVm);
+            ScheduleAutoHideIfEligible();
         }
     }
 

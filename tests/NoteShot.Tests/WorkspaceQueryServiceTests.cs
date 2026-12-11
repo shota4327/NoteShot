@@ -5,7 +5,7 @@ using Xunit;
 namespace NoteShot.Tests;
 
 /// <summary>
-/// <see cref="WorkspaceQueryService"/> の日付グループ分類・検索・保持上限抽出に関する単体テストです。
+/// <see cref="WorkspaceQueryService"/> の日付グループ分類・整列・保持上限抽出に関する単体テストです。
 /// </summary>
 public sealed class WorkspaceQueryServiceTests
 {
@@ -27,10 +27,10 @@ public sealed class WorkspaceQueryServiceTests
     }
 
     /// <summary>
-    /// 空白区切り複数キーワード AND 検索（大文字小文字無視・日本語対応）および日付グループ順の整列を検証します。
+    /// 履歴アイテムが撮影日時の新しい順に整列され、空でない日付グループ単位へ分類されることを検証します。
     /// </summary>
     [Fact]
-    public void FilterAndGroup_FiltersByMultipleTokensAndGroupsInOrder()
+    public void GroupItems_OrdersDescendingAndGroupsByDate()
     {
         WorkspaceItem[] items =
         [
@@ -41,23 +41,15 @@ public sealed class WorkspaceQueryServiceTests
             CreateItem("20261115_140000_Editor_Old.png", "Editor_Old", new DateTimeOffset(2026, 11, 15, 14, 0, 0, Jst))
         ];
 
-        IReadOnlyList<WorkspaceGroup> allGroups = WorkspaceQueryService.FilterAndGroup(items, string.Empty, BaseNow);
+        IReadOnlyList<WorkspaceGroup> allGroups = WorkspaceQueryService.GroupItems(items, BaseNow);
         Assert.Equal(4, allGroups.Count);
         Assert.Equal([WorkspaceDateGroup.Today, WorkspaceDateGroup.Yesterday, WorkspaceDateGroup.ThisMonth, WorkspaceDateGroup.Earlier],
             allGroups.Select(static g => g.Group).ToArray());
         Assert.Equal("20261211_120000_Browser_Docs.png", allGroups[0].Items[0].FileName);
+        Assert.Equal("20261211_100000_Editor_QR.png", allGroups[0].Items[1].FileName);
 
-        IReadOnlyList<WorkspaceGroup> editorOnly = WorkspaceQueryService.FilterAndGroup(items, "editor", BaseNow);
-        Assert.Equal(4, editorOnly.Count);
-        Assert.Single(editorOnly[0].Items);
-
-        IReadOnlyList<WorkspaceGroup> multiToken = WorkspaceQueryService.FilterAndGroup(items, "EDITOR 会議", BaseNow);
-        WorkspaceGroup matchedGroup = Assert.Single(multiToken);
-        Assert.Equal(WorkspaceDateGroup.ThisMonth, matchedGroup.Group);
-        Assert.Equal("20261202_180000_Editor_会議メモ.png", matchedGroup.Items[0].FileName);
-
-        IReadOnlyList<WorkspaceGroup> none = WorkspaceQueryService.FilterAndGroup(items, "存在しないキーワード", BaseNow);
-        Assert.Empty(none);
+        IReadOnlyList<WorkspaceGroup> emptyGroups = WorkspaceQueryService.GroupItems([], BaseNow);
+        Assert.Empty(emptyGroups);
     }
 
     /// <summary>

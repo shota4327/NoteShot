@@ -14,7 +14,7 @@ public sealed record WorkspaceGroup(
     IReadOnlyList<WorkspaceItem> Items);
 
 /// <summary>
-/// ワークスペース履歴の検索フィルタリング、日付グループ分類、および保持上限による整理対象の抽出を行う純粋ロジッククラスです。
+/// ワークスペース履歴の日付グループ分類、整列、および保持上限による整理対象の抽出を行う純粋ロジッククラスです。
 /// </summary>
 public static class WorkspaceQueryService
 {
@@ -56,48 +56,38 @@ public static class WorkspaceQueryService
     }
 
     /// <summary>
-    /// 検索クエリ（スペース区切り複数キーワード AND）で履歴アイテムを絞り込み、撮影日時の新しい順に整列します。
+    /// 履歴アイテムを撮影日時の新しい順に整列します。
     /// </summary>
-    /// <param name="items">絞り込み対象の履歴アイテム一覧。</param>
-    /// <param name="searchQuery">検索クエリ文字列。</param>
-    /// <returns>一致したアイテム一覧（新しい順）。</returns>
-    public static IReadOnlyList<WorkspaceItem> FilterItems(
-        IEnumerable<WorkspaceItem> items,
-        string? searchQuery)
+    /// <param name="items">整列対象の履歴アイテム一覧。</param>
+    /// <returns>新しい順に整列されたアイテム一覧。</returns>
+    public static IReadOnlyList<WorkspaceItem> OrderItems(IEnumerable<WorkspaceItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        string[] tokens = TokenizeQuery(searchQuery);
-        IEnumerable<WorkspaceItem> filtered = tokens.Length == 0
-            ? items
-            : items.Where(item => MatchesAllTokens(item, tokens));
-
-        return filtered
+        return items
             .OrderByDescending(static item => item.CapturedAt)
             .ThenByDescending(static item => item.FileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
     /// <summary>
-    /// 履歴アイテムを検索クエリで絞り込み、空でない日付グループ単位へまとめて返します。
+    /// 履歴アイテムを新しい順に整列し、空でない日付グループ単位へまとめて返します。
     /// </summary>
     /// <param name="items">対象の履歴アイテム一覧。</param>
-    /// <param name="searchQuery">検索クエリ文字列。</param>
     /// <param name="now">日付グループ分類の基準日時。</param>
     /// <returns>日付グループ順（今日→昨日→今月→以前）のグループ一覧。</returns>
-    public static IReadOnlyList<WorkspaceGroup> FilterAndGroup(
+    public static IReadOnlyList<WorkspaceGroup> GroupItems(
         IEnumerable<WorkspaceItem> items,
-        string? searchQuery,
         DateTimeOffset now)
     {
-        IReadOnlyList<WorkspaceItem> filtered = FilterItems(items, searchQuery);
-        if (filtered.Count == 0)
+        IReadOnlyList<WorkspaceItem> ordered = OrderItems(items);
+        if (ordered.Count == 0)
         {
             return [];
         }
 
         var buckets = new Dictionary<WorkspaceDateGroup, List<WorkspaceItem>>();
-        foreach (WorkspaceItem item in filtered)
+        foreach (WorkspaceItem item in ordered)
         {
             WorkspaceDateGroup group = ClassifyDateGroup(item.CapturedAt, now);
             if (!buckets.TryGetValue(group, out List<WorkspaceItem>? list))
@@ -181,35 +171,5 @@ public static class WorkspaceQueryService
             .OrderBy(static item => item.CapturedAt)
             .ThenBy(static item => item.FileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-    }
-
-    private static string[] TokenizeQuery(string? searchQuery)
-    {
-        if (string.IsNullOrWhiteSpace(searchQuery))
-        {
-            return [];
-        }
-
-        return searchQuery.Split(
-            (char[]?)null,
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    }
-
-    private static bool MatchesAllTokens(WorkspaceItem item, string[] tokens)
-    {
-        foreach (string token in tokens)
-        {
-            bool matched =
-                item.FileName.Contains(token, StringComparison.OrdinalIgnoreCase) ||
-                item.DisplayName.Contains(token, StringComparison.OrdinalIgnoreCase) ||
-                item.ExtractedTitle.Contains(token, StringComparison.OrdinalIgnoreCase);
-
-            if (!matched)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 }
