@@ -219,11 +219,11 @@ public partial class CaptureOverlayWindow : Window
     {
         if (e.Delta > 0)
         {
-            _viewModel.CycleHighlightedRegion(1);
+            _viewModel.CycleHighlightedRegion(-1);
         }
         else if (e.Delta < 0)
         {
-            _viewModel.CycleHighlightedRegion(-1);
+            _viewModel.CycleHighlightedRegion(1);
         }
 
         e.Handled = true;
