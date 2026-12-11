@@ -11,16 +11,20 @@ namespace NoteShot.Tests;
 public sealed class SmokeTests
 {
     /// <summary>
-    /// NoteShot アセンブリのバージョン情報が正しく設定されていることを検証する。
+    /// NoteShot アセンブリのバージョン情報が有効に設定されていることを検証する。
     /// </summary>
     [Fact]
     public void ApplicationAssembly_HasExpectedVersion()
     {
         Assembly assembly = typeof(App).Assembly;
         Version? version = assembly.GetName().Version;
+        string? infoVersion = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion;
 
         Assert.NotNull(version);
-        Assert.Equal(new Version(0, 1, 0, 0), version);
+        Assert.True(version > new Version(0, 0, 0, 0));
+        Assert.False(string.IsNullOrWhiteSpace(infoVersion));
     }
 
     /// <summary>

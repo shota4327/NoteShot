@@ -115,8 +115,12 @@ Screenpresso の優れた「キャプチャ体験」と「ワークスペース�
 - **スタートアップ登録**: 初期値 OFF。設定画面のトグル ON 時のみ、ポータブル性を損なわないよう `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` へ登録／削除する。
 
 ### 5.4 アプリアイコン
-- プロジェクトルートの `icon.png` を正本アイコンとしてウィンドウおよびタスクトレイへ表示する。
-- 後日 `icon.ico` が追加された際、`.csproj` の `<ApplicationIcon>` に設定し EXE 本体リソースへ埋め込む。
+- プロジェクトルートの `icon.ico` を実行可能ファイルアイコン（`<ApplicationIcon>`）およびリソース（`Assets\icon.ico`、タスクトレイ・タスクバー表示用）として組み込む。
+- プロジェクトルートの `icon.png` を正本アイコン（`Assets\icon.png`）としてウィンドウおよび UI 表示に使用する。
+
+### 5.5 配布ビルド方針
+- 配布用バイナリのビルドは原則として **フレームワーク依存版（`dist/NoteShot/`）のみ** を生成する（`build.ps1` の既定動作）。
+- 自己完結・単一実行ファイル版（`dist/self-contained/NoteShot.exe`）のビルドは、ユーザーから明示的な指示があった場合のみ実施する。
 
 ---
 

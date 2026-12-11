@@ -1,14 +1,17 @@
 <Project>
   <PropertyGroup>
-    <Version>0.1.0</Version>
-    <InformationalVersion>0.1.0</InformationalVersion>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version>0.1.1</Version>
+    <InformationalVersion>0.1.1</InformationalVersion>
+    <AssemblyVersion>0.1.1.0</AssemblyVersion>
+    <FileVersion>0.1.1.0</FileVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <Product>NoteShot</Product>
     <Authors>shota4327</Authors>
     <Copyright>Copyright (c) 2026 shota4327</Copyright>
+    <!-- SHA-256 形式の Git リポジトリでは .NET SDK 同梱の SourceLink が 64 文字ハッシュに未対応のため無効化 -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 </Project>
