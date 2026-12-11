@@ -1,9 +1,10 @@
+using System.Windows.Media.Imaging;
 using NoteShot.Models;
 
 namespace NoteShot.Services;
 
 /// <summary>
-/// キャプチャ実行から自動保存・クリップボード自動コピーまでの一連のフローを統合制御するコーディネーターです。
+/// キャプチャ実行から自動保存・QRコード解析・クリップボード自動コピー・完了通知までの一連のフローを統合制御するコーディネーターです。
 /// </summary>
 public sealed class CaptureCoordinator
 {
@@ -11,6 +12,8 @@ public sealed class CaptureCoordinator
     private readonly ICaptureSaveService _saveService;
     private readonly IClipboardService _clipboardService;
     private readonly IRegionSelectionService? _regionSelectionService;
+    private readonly IQrCodeService? _qrCodeService;
+    private readonly INotificationService? _notificationService;
 
     /// <summary>
     /// <see cref="CaptureCoordinator"/> クラスの新しいインスタンスを初期化します。
@@ -19,16 +22,22 @@ public sealed class CaptureCoordinator
     /// <param name="saveService">画像保存サービス。</param>
     /// <param name="clipboardService">クリップボードコピーサービス。</param>
     /// <param name="regionSelectionService">領域選択オーバーレイサービス（省略可）。</param>
+    /// <param name="qrCodeService">QR コード解析サービス（省略可）。</param>
+    /// <param name="notificationService">完了通知サービス（省略可）。</param>
     public CaptureCoordinator(
         ICaptureService captureService,
         ICaptureSaveService saveService,
         IClipboardService clipboardService,
-        IRegionSelectionService? regionSelectionService = null)
+        IRegionSelectionService? regionSelectionService = null,
+        IQrCodeService? qrCodeService = null,
+        INotificationService? notificationService = null)
     {
         _captureService = captureService ?? throw new ArgumentNullException(nameof(captureService));
         _saveService = saveService ?? throw new ArgumentNullException(nameof(saveService));
         _clipboardService = clipboardService ?? throw new ArgumentNullException(nameof(clipboardService));
         _regionSelectionService = regionSelectionService;
+        _qrCodeService = qrCodeService;
+        _notificationService = notificationService;
     }
 
     /// <summary>
@@ -37,7 +46,7 @@ public sealed class CaptureCoordinator
     public CaptureResult? LastCaptureResult { get; private set; }
 
     /// <summary>
-    /// 指定されたモードで画面を撮影し、設定に従って自動保存およびクリップボードコピーを実行します。
+    /// 指定されたモードで画面を撮影し、設定に従って自動保存・QRコード解析・クリップボードコピー・通知を実行します。
     /// </summary>
     /// <param name="mode">実行するキャプチャモード。</param>
     /// <param name="settings">参照するアプリケーション設定。</param>
@@ -46,14 +55,7 @@ public sealed class CaptureCoordinator
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        CaptureResult? captured = mode switch
-        {
-            CaptureMode.FullScreen => _captureService.CaptureFullScreen(settings.FullScreenTarget),
-            CaptureMode.ActiveWindow => _captureService.CaptureActiveWindow(),
-            CaptureMode.Region => _regionSelectionService?.CaptureRegionInteractive(),
-            _ => null
-        };
-
+        CaptureResult? captured = CaptureByMode(mode, settings);
         if (captured is null)
         {
             return null;
@@ -65,16 +67,55 @@ public sealed class CaptureCoordinator
             captured.CapturedAt,
             captured.WindowTitle);
 
-        bool copiedToClipboard = settings.CopyImageToClipboard
-            && _clipboardService.TrySetImage(captured.Image);
+        QrCodeResult? qrCode = settings.EnableQrAutoRead
+            ? _qrCodeService?.Decode(captured.Image)
+            : null;
+
+        (bool copiedImage, bool qrCodeCopied) = CopyResultToClipboard(captured.Image, qrCode, settings);
 
         CaptureResult completedResult = captured with
         {
             SavedFilePath = savedFilePath,
-            CopiedToClipboard = copiedToClipboard
+            CopiedToClipboard = copiedImage,
+            QrCode = qrCode,
+            QrCodeCopiedToClipboard = qrCodeCopied
         };
 
         LastCaptureResult = completedResult;
+
+        if (settings.ShowCompletionNotification)
+        {
+            _notificationService?.ShowCaptureCompleted(completedResult);
+        }
+
         return completedResult;
+    }
+
+    private CaptureResult? CaptureByMode(CaptureMode mode, AppSettings settings)
+    {
+        return mode switch
+        {
+            CaptureMode.FullScreen => _captureService.CaptureFullScreen(settings.FullScreenTarget),
+            CaptureMode.ActiveWindow => _captureService.CaptureActiveWindow(),
+            CaptureMode.Region => _regionSelectionService?.CaptureRegionInteractive(),
+            _ => null
+        };
+    }
+
+    private (bool CopiedImage, bool QrCodeCopied) CopyResultToClipboard(
+        BitmapSource image,
+        QrCodeResult? qrCode,
+        AppSettings settings)
+    {
+        if (qrCode is not null)
+        {
+            // QR コード検出時はテキストの自動コピーを優先し、画像コピーによる上書きを行わない
+            bool qrCopied = _clipboardService.TrySetText(qrCode.Text);
+            return (false, qrCopied);
+        }
+
+        bool imageCopied = settings.CopyImageToClipboard
+            && _clipboardService.TrySetImage(image);
+        return (imageCopied, false);
     }
 }

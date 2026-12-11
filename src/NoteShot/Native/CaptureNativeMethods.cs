@@ -247,6 +247,12 @@ internal static class CaptureNativeMethods
     internal static extern int GetWindowLongW(nint hWnd, int nIndex);
 
     /// <summary>
+    /// 指定されたウィンドウのスタイルまたは拡張スタイルを設定します。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", ExactSpelling = true, SetLastError = true)]
+    internal static extern int SetWindowLongW(nint hWnd, int nIndex, int dwNewLong);
+
+    /// <summary>
     /// 指定されたウィンドウのクラス名を取得します。
     /// </summary>
     [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
