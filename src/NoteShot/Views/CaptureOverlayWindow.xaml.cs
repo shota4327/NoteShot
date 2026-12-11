@@ -54,6 +54,7 @@ public partial class CaptureOverlayWindow : Window
         MouseMove += OnOverlayMouseMove;
         MouseLeftButtonUp += OnOverlayMouseLeftButtonUp;
         MouseRightButtonDown += OnOverlayMouseRightButtonDown;
+        MouseWheel += OnOverlayMouseWheel;
         KeyDown += OnOverlayKeyDown;
     }
 
@@ -113,6 +114,7 @@ public partial class CaptureOverlayWindow : Window
         MouseMove -= OnOverlayMouseMove;
         MouseLeftButtonUp -= OnOverlayMouseLeftButtonUp;
         MouseRightButtonDown -= OnOverlayMouseRightButtonDown;
+        MouseWheel -= OnOverlayMouseWheel;
         KeyDown -= OnOverlayKeyDown;
     }
 
@@ -181,6 +183,20 @@ public partial class CaptureOverlayWindow : Window
         e.Handled = true;
     }
 
+    private void OnOverlayMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta > 0)
+        {
+            _viewModel.CycleHighlightedRegion(1);
+        }
+        else if (e.Delta < 0)
+        {
+            _viewModel.CycleHighlightedRegion(-1);
+        }
+
+        e.Handled = true;
+    }
+
     private void OnOverlayKeyDown(object sender, WpfKeyEventArgs e)
     {
         bool isShift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
@@ -194,6 +210,10 @@ public partial class CaptureOverlayWindow : Window
             case Key.Enter:
             case Key.Space:
                 _viewModel.ConfirmCurrentHighlight();
+                e.Handled = true;
+                break;
+            case Key.Tab:
+                _viewModel.CycleHighlightedRegion(isShift ? -1 : 1);
                 e.Handled = true;
                 break;
             case Key.Left:

@@ -28,6 +28,8 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     private const double DefaultHintBarHeightDip = 32.0;
 
     private readonly List<DetectedRegion> _candidates;
+    private IReadOnlyList<DetectedRegion> _currentHoverHierarchy = [];
+    private int _highlightCycleIndex;
     private int _dragStartX;
     private int _dragStartY;
     private double _badgeWidthDip = DefaultBadgeWidthDip;
@@ -83,7 +85,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         CursorPhysicalY = virtualBounds.Y + (virtualBounds.Height / 2);
 
         UpdateOverlayDipSize();
-        _highlightedRegion = OverlaySelectionCalculator.FindHitRegion(_candidates, Monitors, CursorPhysicalX, CursorPhysicalY);
+        UpdateHoverHighlight(CursorPhysicalX, CursorPhysicalY);
         RecalculateVisuals();
     }
 
@@ -356,9 +358,27 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         }
         else
         {
-            HighlightedRegion = OverlaySelectionCalculator.FindHitRegion(_candidates, Monitors, cx, cy);
+            UpdateHoverHighlight(cx, cy);
         }
 
+        RecalculateVisuals();
+    }
+
+    /// <summary>
+    /// ホバー中にカーソル配下の候補階層（ペイン・ウィンドウ全体・デスクトップ）を循環切り替えします。
+    /// </summary>
+    /// <param name="delta">切り替え方向（正で次へ、負で前へ）。</param>
+    public void CycleHighlightedRegion(int delta)
+    {
+        if (State != OverlayInteractionState.Hovering || delta == 0 || _currentHoverHierarchy.Count <= 1)
+        {
+            return;
+        }
+
+        int step = delta > 0 ? 1 : -1;
+        int count = _currentHoverHierarchy.Count;
+        _highlightCycleIndex = ((_highlightCycleIndex + step) % count + count) % count;
+        HighlightedRegion = _currentHoverHierarchy[_highlightCycleIndex];
         RecalculateVisuals();
     }
 
@@ -417,11 +437,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         {
             State = OverlayInteractionState.Hovering;
             SelectionRect = PixelRect.Empty;
-            HighlightedRegion = OverlaySelectionCalculator.FindHitRegion(
-                _candidates,
-                Monitors,
-                CursorPhysicalX,
-                CursorPhysicalY);
+            UpdateHoverHighlight(CursorPhysicalX, CursorPhysicalY);
             RecalculateVisuals();
             return;
         }
@@ -502,13 +518,38 @@ public sealed class CaptureOverlayViewModel : ObservableObject
 
         if (State == OverlayInteractionState.Hovering)
         {
-            HighlightedRegion = OverlaySelectionCalculator.FindHitRegion(
-                _candidates,
-                Monitors,
-                CursorPhysicalX,
-                CursorPhysicalY);
+            UpdateHoverHighlight(CursorPhysicalX, CursorPhysicalY);
             RecalculateVisuals();
         }
+    }
+
+    private void UpdateHoverHighlight(int physicalX, int physicalY)
+    {
+        DetectedRegion? previousPrimary = _currentHoverHierarchy.Count > 0 ? _currentHoverHierarchy[0] : null;
+        _currentHoverHierarchy = OverlaySelectionCalculator.GetHitRegionHierarchy(_candidates, Monitors, physicalX, physicalY);
+
+        if (_currentHoverHierarchy.Count == 0)
+        {
+            _highlightCycleIndex = 0;
+            HighlightedRegion = null;
+            return;
+        }
+
+        DetectedRegion nextPrimary = _currentHoverHierarchy[0];
+        bool primaryChanged = previousPrimary is null
+            || previousPrimary.OwnerWindowHandle != nextPrimary.OwnerWindowHandle
+            || previousPrimary.Bounds != nextPrimary.Bounds;
+
+        if (primaryChanged)
+        {
+            _highlightCycleIndex = 0;
+        }
+        else
+        {
+            _highlightCycleIndex = Math.Clamp(_highlightCycleIndex, 0, _currentHoverHierarchy.Count - 1);
+        }
+
+        HighlightedRegion = _currentHoverHierarchy[_highlightCycleIndex];
     }
 
     private void ApplySelectionNudge(int stepX, int stepY, bool isShiftPressed)
@@ -635,9 +676,12 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         if (!activePhysical.IsEmpty)
         {
             HudText = $"{activePhysical.Width} × {activePhysical.Height} px  ({activePhysical.X}, {activePhysical.Y})";
+            string baseTitle = HighlightedRegion?.Title ?? string.Empty;
             HudTitle = State == OverlayInteractionState.Dragging
                 ? "任意範囲"
-                : HighlightedRegion?.Title ?? string.Empty;
+                : _currentHoverHierarchy.Count > 1
+                    ? $"{baseTitle}  ({_highlightCycleIndex + 1}/{_currentHoverHierarchy.Count})"
+                    : baseTitle;
 
             WpfPoint badgePos = OverlaySelectionCalculator.CalculateBadgePosition(
                 ActiveDipRect,

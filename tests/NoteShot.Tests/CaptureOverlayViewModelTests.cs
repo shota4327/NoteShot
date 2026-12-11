@@ -26,23 +26,23 @@ public sealed class CaptureOverlayViewModelTests
         var regions = new List<DetectedRegion>
         {
             new(new PixelRect(100, 100, 500, 400), "MainWindow", 0, 0, hwnd, true),
-            new(new PixelRect(120, 120, 150, 60), "SaveButton", 0, 2, hwnd, false)
+            new(new PixelRect(150, 150, 200, 120), "SidePanel", 0, 2, hwnd, false)
         };
         var vm = new CaptureOverlayViewModel(DefaultVirtualBounds, CreateDefaultMonitors(), regions);
         bool closed = false;
         vm.CloseRequested += (_, _) => closed = true;
 
-        vm.UpdatePointerPosition(150, 150);
-        Assert.Equal("SaveButton", vm.HighlightedRegion?.Title);
+        vm.UpdatePointerPosition(200, 200);
+        Assert.Equal("SidePanel", vm.HighlightedRegion?.Title);
 
-        vm.BeginPointerPress(150, 150);
-        vm.UpdatePointerPosition(152, 152);
-        vm.CompletePointerRelease(152, 152);
+        vm.BeginPointerPress(200, 200);
+        vm.UpdatePointerPosition(202, 202);
+        vm.CompletePointerRelease(202, 202);
 
         Assert.True(closed);
         Assert.False(vm.IsCancelled);
-        Assert.Equal(new PixelRect(120, 120, 150, 60), vm.ConfirmedRegion);
-        Assert.Equal("SaveButton", vm.ConfirmedWindowTitle);
+        Assert.Equal(new PixelRect(150, 150, 200, 120), vm.ConfirmedRegion);
+        Assert.Equal("SidePanel", vm.ConfirmedWindowTitle);
     }
 
     /// <summary>
@@ -139,15 +139,49 @@ public sealed class CaptureOverlayViewModelTests
             new(new PixelRect(100, 100, 800, 600), "Browser", 0, 0, hwnd, true)
         };
         var vm = new CaptureOverlayViewModel(DefaultVirtualBounds, CreateDefaultMonitors(), initial);
-        vm.UpdatePointerPosition(150, 150);
+        vm.UpdatePointerPosition(200, 200);
         Assert.Equal("Browser", vm.HighlightedRegion?.Title);
 
         vm.MergeDetectedRegions(
         [
-            new DetectedRegion(new PixelRect(130, 130, 100, 36), "AddressBar", 0, 2, hwnd, false)
+            new DetectedRegion(new PixelRect(150, 150, 240, 140), "ContentPane", 0, 2, hwnd, false)
         ]);
 
-        Assert.Equal("AddressBar", vm.HighlightedRegion?.Title);
-        Assert.Equal(new PixelRect(130, 130, 100, 36), vm.HighlightedRegion?.Bounds);
+        Assert.Equal("ContentPane", vm.HighlightedRegion?.Title);
+        Assert.Equal(new PixelRect(150, 150, 240, 140), vm.HighlightedRegion?.Bounds);
+    }
+
+    /// <summary>
+    /// ホイール／Tab による候補階層の循環切り替えと、確定時に階層表示なしのタイトルが維持されることを検証します。
+    /// </summary>
+    [Fact]
+    public void CycleHighlightedRegion_SwitchesBetweenPaneWindowAndDesktop()
+    {
+        var hwnd = new nint(77);
+        var regions = new List<DetectedRegion>
+        {
+            new(new PixelRect(100, 100, 800, 600), "Explorer", 0, 0, hwnd, true),
+            new(new PixelRect(150, 180, 280, 240), "FilesPane", 0, 2, hwnd, false)
+        };
+        var vm = new CaptureOverlayViewModel(DefaultVirtualBounds, CreateDefaultMonitors(), regions);
+
+        vm.UpdatePointerPosition(250, 250);
+        Assert.Equal("FilesPane", vm.HighlightedRegion?.Title);
+        Assert.Equal("FilesPane  (1/3)", vm.HudTitle);
+
+        vm.CycleHighlightedRegion(1);
+        Assert.Equal("Explorer", vm.HighlightedRegion?.Title);
+        Assert.Equal("Explorer  (2/3)", vm.HudTitle);
+
+        vm.CycleHighlightedRegion(1);
+        Assert.Equal("Desktop", vm.HighlightedRegion?.Title);
+        Assert.Equal("Desktop  (3/3)", vm.HudTitle);
+
+        vm.CycleHighlightedRegion(-1);
+        Assert.Equal("Explorer", vm.HighlightedRegion?.Title);
+
+        vm.ConfirmCurrentHighlight();
+        Assert.Equal(new PixelRect(100, 100, 800, 600), vm.ConfirmedRegion);
+        Assert.Equal("Explorer", vm.ConfirmedWindowTitle);
     }
 }

@@ -47,6 +47,19 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
     private const string DefaultElementTitle = "Element";
     private const string DefaultWindowTitle = "Window";
 
+    private static readonly HashSet<ControlType> AllowedUiControlTypes =
+    [
+        ControlType.Pane,
+        ControlType.Document,
+        ControlType.Group,
+        ControlType.List,
+        ControlType.Tree,
+        ControlType.DataGrid,
+        ControlType.Table,
+        ControlType.Tab,
+        ControlType.Window
+    ];
+
     private static readonly HashSet<string> ExcludedShellClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Progman",
@@ -237,6 +250,11 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
         region = null;
         try
         {
+            if (!AllowedUiControlTypes.Contains(element.Current.ControlType))
+            {
+                return false;
+            }
+
             System.Windows.Rect rect = element.Current.BoundingRectangle;
             if (rect.IsEmpty
                 || double.IsNaN(rect.Width)
@@ -254,7 +272,7 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
                 (int)Math.Round(rect.Bottom));
             PixelRect clamped = rawBounds.Intersect(ownerClamp);
 
-            if (clamped.Width < MinElementSize || clamped.Height < MinElementSize)
+            if (!OverlaySelectionCalculator.ShouldIncludeSubRegion(clamped, owner.Bounds))
             {
                 return false;
             }
@@ -316,7 +334,7 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
     {
         CaptureNativeMethods.EnumChildWindows(ownerHwnd, (childHwnd, _) =>
         {
-            if (!CaptureNativeMethods.IsWindowVisible(childHwnd))
+            if (!CaptureNativeMethods.IsWindowVisible(childHwnd) || IsClickThroughWindow(childHwnd))
             {
                 return true;
             }
@@ -328,7 +346,7 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
 
             var childBounds = PixelRect.FromEdges(rect.Left, rect.Top, rect.Right, rect.Bottom)
                 .Intersect(ownerBounds);
-            if (childBounds.Width < MinElementSize || childBounds.Height < MinElementSize)
+            if (!OverlaySelectionCalculator.ShouldIncludeSubRegion(childBounds, ownerBounds))
             {
                 return true;
             }

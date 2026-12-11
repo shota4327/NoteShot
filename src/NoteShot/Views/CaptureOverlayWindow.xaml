@@ -192,7 +192,7 @@
                 CornerRadius="6"
                 Padding="12,6"
                 SizeChanged="OnHudElementSizeChanged">
-            <TextBlock Text="クリック: 要素を即撮影  |  ドラッグ: 範囲指定  |  矢印: 1px微調整 (Shift: サイズ変更)  |  右クリック / Esc: キャンセル"
+            <TextBlock Text="クリック: 要素を即撮影  |  ホイール / Tab: 枠切替  |  ドラッグ: 範囲指定  |  矢印: 1px微調整 (Shift: サイズ)  |  右クリック / Esc: キャンセル"
                        Foreground="#FFE2E8F0"
                        FontSize="11" />
         </Border>

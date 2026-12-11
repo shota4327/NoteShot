@@ -155,4 +155,88 @@ public sealed class OverlaySelectionCalculatorTests
         Assert.Equal(255, croppedPixels[2]);
         Assert.Equal(255, croppedPixels[3]);
     }
+
+    /// <summary>
+    /// 80×80 未満の細小要素および親面積の 85% を超える全面ラッパー子要素が除外され、ウィンドウ全体が選ばれることを検証します。
+    /// </summary>
+    [Fact]
+    public void FindHitRegion_ExcludesTooSmallAndFullSizeWrapperSubRegions()
+    {
+        var monitors = new List<MonitorInfo>
+        {
+            new(new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, true)
+        };
+        var explorerHwnd = new nint(300);
+
+        var candidates = new List<DetectedRegion>
+        {
+            new(new PixelRect(100, 100, 1000, 700), "エクスプローラー", ZOrder: 0, Depth: 0, explorerHwnd, IsTopLevelWindow: true),
+            new(new PixelRect(102, 142, 996, 656), "ShellTabWindowClass", ZOrder: 0, Depth: 1, explorerHwnd, IsTopLevelWindow: false),
+            new(new PixelRect(200, 200, 60, 40), "SmallButton", ZOrder: 0, Depth: 2, explorerHwnd, IsTopLevelWindow: false)
+        };
+
+        DetectedRegion? hit = OverlaySelectionCalculator.FindHitRegion(candidates, monitors, 220, 220);
+
+        Assert.NotNull(hit);
+        Assert.Equal("エクスプローラー", hit.Title);
+        Assert.True(hit.IsTopLevelWindow);
+    }
+
+    /// <summary>
+    /// タイトルバーおよび外周フレーム帯にカーソルがある場合、重なる子ペインよりウィンドウ全体が優先選択されることを検証します。
+    /// </summary>
+    [Fact]
+    public void FindHitRegion_PrefersWholeWindowInTitleBarAndBorderZones()
+    {
+        var monitors = new List<MonitorInfo>
+        {
+            new(new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, true)
+        };
+        var explorerHwnd = new nint(301);
+
+        var candidates = new List<DetectedRegion>
+        {
+            new(new PixelRect(100, 100, 1000, 700), "エクスプローラー", ZOrder: 0, Depth: 0, explorerHwnd, IsTopLevelWindow: true),
+            new(new PixelRect(100, 100, 400, 600), "NavPane", ZOrder: 0, Depth: 2, explorerHwnd, IsTopLevelWindow: false)
+        };
+
+        DetectedRegion? titleBarHit = OverlaySelectionCalculator.FindHitRegion(candidates, monitors, 300, 120);
+        DetectedRegion? leftBorderHit = OverlaySelectionCalculator.FindHitRegion(candidates, monitors, 105, 400);
+        DetectedRegion? clientPaneHit = OverlaySelectionCalculator.FindHitRegion(candidates, monitors, 250, 400);
+
+        Assert.Equal("エクスプローラー", titleBarHit?.Title);
+        Assert.Equal("エクスプローラー", leftBorderHit?.Title);
+        Assert.Equal("NavPane", clientPaneHit?.Title);
+    }
+
+    /// <summary>
+    /// 候補階層が重複を除外しつつ「有効ペイン → ウィンドウ全体 → デスクトップ」の順で返されることを検証します。
+    /// </summary>
+    [Fact]
+    public void GetHitRegionHierarchy_ReturnsDeduplicatedPaneWindowDesktopOrder()
+    {
+        var monitors = new List<MonitorInfo>
+        {
+            new(new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, true)
+        };
+        var hwnd = new nint(302);
+
+        var candidates = new List<DetectedRegion>
+        {
+            new(new PixelRect(100, 100, 1000, 700), "Explorer", ZOrder: 0, Depth: 0, hwnd, IsTopLevelWindow: true),
+            new(new PixelRect(150, 200, 300, 300), "FilesPane", ZOrder: 0, Depth: 2, hwnd, IsTopLevelWindow: false),
+            new(new PixelRect(148, 198, 304, 304), "DuplicatePane", ZOrder: 0, Depth: 1, hwnd, IsTopLevelWindow: false)
+        };
+
+        IReadOnlyList<DetectedRegion> hierarchy = OverlaySelectionCalculator.GetHitRegionHierarchy(
+            candidates,
+            monitors,
+            250,
+            300);
+
+        Assert.Equal(3, hierarchy.Count);
+        Assert.Equal("FilesPane", hierarchy[0].Title);
+        Assert.Equal("Explorer", hierarchy[1].Title);
+        Assert.Equal("Desktop", hierarchy[2].Title);
+    }
 }

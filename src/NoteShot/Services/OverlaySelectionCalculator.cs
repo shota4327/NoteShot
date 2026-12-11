@@ -17,6 +17,32 @@ public static class OverlaySelectionCalculator
     /// </summary>
     public const int DefaultDragThreshold = 4;
 
+    /// <summary>
+    /// 子ウィンドウ／UI 要素の自動検出対象とする最小幅（物理ピクセル）。
+    /// </summary>
+    public const int MinSubRegionWidth = 80;
+
+    /// <summary>
+    /// 子ウィンドウ／UI 要素の自動検出対象とする最小高さ（物理ピクセル）。
+    /// </summary>
+    public const int MinSubRegionHeight = 80;
+
+    /// <summary>
+    /// 親ウィンドウを覆うラッパー要素を除外するための最大面積比（85%）。
+    /// </summary>
+    public const double MaxSubRegionAreaRatio = 0.85;
+
+    /// <summary>
+    /// ウィンドウ全体選択を優先する上部タイトルバー／タブ帯の高さ基準（DIP）。
+    /// </summary>
+    public const double WindowTitleBarPreferenceDip = 40.0;
+
+    /// <summary>
+    /// ウィンドウ全体選択を優先する左右下端フレーム帯の幅基準（DIP）。
+    /// </summary>
+    public const double WindowBorderPreferenceDip = 12.0;
+
+    private const int DuplicateBoundsTolerancePx = 8;
     private const string DesktopFallbackTitle = "Desktop";
 
     /// <summary>
@@ -149,13 +175,56 @@ public static class OverlaySelectionCalculator
     }
 
     /// <summary>
-    /// 指定された物理座標配下にある最前面ウィンドウ内の最小面積要素（UI要素・子ウィンドウ・ウィンドウ本体）を特定します。
+    /// 子ウィンドウまたは UI 要素が自動検出のサブ領域として有効（十分なサイズがあり、かつ親全体を覆うラッパーでない）かを判定します。
     /// </summary>
-    /// <remarks>
-    /// 背面ウィンドウの子要素が前面ウィンドウ越しに誤検出されないよう、まず最前面トップレベルウィンドウを確定し、
-    /// そのハンドルに属する候補のみから最小領域を選択します。
-    /// </remarks>
-    public static DetectedRegion? FindHitRegion(
+    public static bool ShouldIncludeSubRegion(PixelRect childBounds, PixelRect ownerWindowBounds)
+    {
+        if (childBounds.IsEmpty || ownerWindowBounds.IsEmpty)
+        {
+            return false;
+        }
+
+        if (childBounds.Width < MinSubRegionWidth || childBounds.Height < MinSubRegionHeight)
+        {
+            return false;
+        }
+
+        double areaRatio = (double)childBounds.Area / ownerWindowBounds.Area;
+        return areaRatio <= MaxSubRegionAreaRatio;
+    }
+
+    /// <summary>
+    /// カーソル位置がウィンドウ上部のタイトルバー／タブ帯または外周フレーム帯にあり、ウィンドウ全体を優先すべきかを判定します。
+    /// </summary>
+    public static bool IsInWindowFramePreferenceZone(
+        PixelRect windowBounds,
+        int physicalX,
+        int physicalY,
+        double scaleX = 1.0,
+        double scaleY = 1.0)
+    {
+        if (!windowBounds.Contains(physicalX, physicalY))
+        {
+            return false;
+        }
+
+        double safeScaleX = scaleX > 0 ? scaleX : 1.0;
+        double safeScaleY = scaleY > 0 ? scaleY : 1.0;
+
+        int topBand = Math.Max(32, (int)Math.Round(WindowTitleBarPreferenceDip * safeScaleY));
+        int borderX = Math.Max(8, (int)Math.Round(WindowBorderPreferenceDip * safeScaleX));
+        int borderY = Math.Max(8, (int)Math.Round(WindowBorderPreferenceDip * safeScaleY));
+
+        return physicalY < windowBounds.Top + topBand
+            || physicalX < windowBounds.Left + borderX
+            || physicalX >= windowBounds.Right - borderX
+            || physicalY >= windowBounds.Bottom - borderY;
+    }
+
+    /// <summary>
+    /// 指定された物理座標配下における自動検出候補の優先階層一覧（有効ペイン／ウィンドウ全体／デスクトップ）を返します。
+    /// </summary>
+    public static IReadOnlyList<DetectedRegion> GetHitRegionHierarchy(
         IReadOnlyList<DetectedRegion> candidates,
         IReadOnlyList<MonitorInfo> monitors,
         int physicalX,
@@ -164,13 +233,40 @@ public static class OverlaySelectionCalculator
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(monitors);
 
+        DetectedRegion? monitorFallback = CreateMonitorFallbackRegion(monitors, physicalX, physicalY);
         DetectedRegion? frontTopLevel = FindFrontmostTopLevelWindow(candidates, physicalX, physicalY);
         if (frontTopLevel is null)
         {
-            return CreateMonitorFallbackRegion(monitors, physicalX, physicalY);
+            return monitorFallback is not null ? [monitorFallback] : [];
         }
 
-        return FindSmallestRegionInOwner(candidates, frontTopLevel, physicalX, physicalY);
+        List<DetectedRegion> subRegions = CollectValidSubRegions(candidates, frontTopLevel, physicalX, physicalY);
+        MonitorInfo? monitor = DpiCoordinateService.FindMonitorContainingPoint(monitors, physicalX, physicalY);
+        bool preferWindowFrame = IsInWindowFramePreferenceZone(
+            frontTopLevel.Bounds,
+            physicalX,
+            physicalY,
+            monitor?.ScaleX ?? 1.0,
+            monitor?.ScaleY ?? 1.0);
+
+        return BuildOrderedHierarchy(frontTopLevel, subRegions, monitorFallback, preferWindowFrame);
+    }
+
+    /// <summary>
+    /// 指定された物理座標配下にある最優先の自動検出領域（有効ペイン・ウィンドウ本体・モニター）を特定します。
+    /// </summary>
+    /// <remarks>
+    /// 背面ウィンドウの子要素が前面ウィンドウ越しに誤検出されないよう、まず最前面トップレベルウィンドウを確定し、
+    /// そのハンドルに属する候補のみを対象とします。
+    /// </remarks>
+    public static DetectedRegion? FindHitRegion(
+        IReadOnlyList<DetectedRegion> candidates,
+        IReadOnlyList<MonitorInfo> monitors,
+        int physicalX,
+        int physicalY)
+    {
+        IReadOnlyList<DetectedRegion> hierarchy = GetHitRegionHierarchy(candidates, monitors, physicalX, physicalY);
+        return hierarchy.Count > 0 ? hierarchy[0] : null;
     }
 
     /// <summary>
@@ -228,56 +324,91 @@ public static class OverlaySelectionCalculator
         return best;
     }
 
-    private static DetectedRegion FindSmallestRegionInOwner(
+    private static List<DetectedRegion> CollectValidSubRegions(
         IReadOnlyList<DetectedRegion> candidates,
         DetectedRegion frontTopLevel,
         int physicalX,
         int physicalY)
     {
-        DetectedRegion best = frontTopLevel;
-        long minArea = frontTopLevel.Bounds.Area;
-
+        List<DetectedRegion> matching = [];
         foreach (DetectedRegion candidate in candidates)
         {
-            if (candidate.OwnerWindowHandle != frontTopLevel.OwnerWindowHandle
-                || !candidate.Bounds.Contains(physicalX, physicalY))
+            if (candidate.IsTopLevelWindow
+                || candidate.OwnerWindowHandle != frontTopLevel.OwnerWindowHandle
+                || !candidate.Bounds.Contains(physicalX, physicalY)
+                || !ShouldIncludeSubRegion(candidate.Bounds, frontTopLevel.Bounds))
             {
                 continue;
             }
 
-            long area = candidate.Bounds.Area;
-            if (IsBetterCandidate(candidate, area, best, minArea))
-            {
-                best = candidate;
-                minArea = area;
-            }
+            matching.Add(candidate);
         }
 
-        return best;
+        matching.Sort((left, right) =>
+        {
+            int areaCompare = left.Bounds.Area.CompareTo(right.Bounds.Area);
+            if (areaCompare != 0)
+            {
+                return areaCompare;
+            }
+
+            int depthCompare = right.Depth.CompareTo(left.Depth);
+            return depthCompare != 0 ? depthCompare : left.ZOrder.CompareTo(right.ZOrder);
+        });
+
+        var deduplicated = new List<DetectedRegion>();
+        foreach (DetectedRegion candidate in matching)
+        {
+            if (AreNearlySameBounds(candidate.Bounds, frontTopLevel.Bounds)
+                || deduplicated.Any(existing => AreNearlySameBounds(existing.Bounds, candidate.Bounds)))
+            {
+                continue;
+            }
+
+            deduplicated.Add(candidate);
+        }
+
+        return deduplicated;
     }
 
-    private static bool IsBetterCandidate(
-        DetectedRegion candidate,
-        long candidateArea,
-        DetectedRegion currentBest,
-        long currentMinArea)
+    private static IReadOnlyList<DetectedRegion> BuildOrderedHierarchy(
+        DetectedRegion frontTopLevel,
+        IReadOnlyList<DetectedRegion> subRegions,
+        DetectedRegion? monitorFallback,
+        bool preferWindowFrame)
     {
-        if (candidateArea < currentMinArea)
+        bool includeMonitor = monitorFallback is not null
+            && !AreNearlySameBounds(monitorFallback.Bounds, frontTopLevel.Bounds);
+
+        var hierarchy = new List<DetectedRegion>(subRegions.Count + 2);
+        if (preferWindowFrame)
         {
-            return true;
+            hierarchy.Add(frontTopLevel);
+            if (includeMonitor)
+            {
+                hierarchy.Add(monitorFallback!);
+            }
+
+            hierarchy.AddRange(subRegions);
+            return hierarchy;
         }
 
-        if (candidateArea > currentMinArea)
+        hierarchy.AddRange(subRegions);
+        hierarchy.Add(frontTopLevel);
+        if (includeMonitor)
         {
-            return false;
+            hierarchy.Add(monitorFallback!);
         }
 
-        if (candidate.Depth != currentBest.Depth)
-        {
-            return candidate.Depth > currentBest.Depth;
-        }
+        return hierarchy;
+    }
 
-        return candidate.ZOrder < currentBest.ZOrder;
+    private static bool AreNearlySameBounds(PixelRect a, PixelRect b)
+    {
+        return Math.Abs(a.Left - b.Left) <= DuplicateBoundsTolerancePx
+            && Math.Abs(a.Top - b.Top) <= DuplicateBoundsTolerancePx
+            && Math.Abs(a.Right - b.Right) <= DuplicateBoundsTolerancePx
+            && Math.Abs(a.Bottom - b.Bottom) <= DuplicateBoundsTolerancePx;
     }
 
     private static DetectedRegion? CreateMonitorFallbackRegion(

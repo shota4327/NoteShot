@@ -18,6 +18,10 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 5. **低レベルキーボードフックの専用メッセージループスレッド化（2 回目以降 OS 標準動作化の修正）**
    - 初回 `PrintScreen` 押下直後に UI スレッド上で同期実行される画面凍結スナップショット取得・XAML ロード・保存処理等により Windows の低レベルフックタイムアウト（`LowLevelHooksTimeout`）を超過してフックがサイレント解除される問題を解消するため、`LowLevelKeyboardHook` を専用バックグラウンドメッセージループスレッド（`NoteShot.LowLevelKeyboardHook`）上で登録・運用するよう改修しました。
    - あわせて `CaptureOverlayWindow.StartUiAutomationScan()` が `RegionSelectionService` で収集済みのトップレベルウィンドウ一覧（`CaptureOverlayViewModel.InitialTopLevelWindows`）を再利用し、UI スレッド上での二重ウィンドウ列挙を解消しました。
+6. **自動検出枠の粒度調整・タイトルバー優先・ホイール / Tab 枠階層切替**
+   - 子ウィンドウおよび UI Automation 要素の検出基準を見直し、細小要素（80×80px 未満）や親ウィンドウ面積の 85% を超える全面ラッパー子要素を除外し、UI Automation は構造コンテナ種別（`Pane`, `Document`, `Group`, `List`, `Tree`, `DataGrid`, `Table`, `Tab`, `Window`）のみを採用するよう改善しました。
+   - ウィンドウ上部のタイトルバー／タブ帯（40 DIP）や外周フレーム帯（12 DIP）にカーソルがある場合はウィンドウ全体を既定選択するようにし、エクスプローラー等でも確実にウィンドウ全体を狙えるようにしました。
+   - ホバー中のマウスホイールまたは `Tab` / `Shift + Tab` で、カーソル配下の重複除外済み候補階層（主要ペイン ↔ ウィンドウ全体 ↔ モニター全体）を循環切り替えできるようにしました。
 
 ---
 
@@ -57,9 +61,9 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 | 検証項目 | コマンド | 結果 |
 | :--- | :--- | :--- |
 | ビルド検証 | `dotnet build NoteShot.sln --no-restore -m:1 --disable-build-servers` | 成功（警告 0、エラー 0） |
-| 単体テスト | `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers` | 成功（合計 130 件: 合格 130、失敗 0、スキップ 0） |
+| 単体テスト | `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers` | 成功（合計 134 件: 合格 134、失敗 0、スキップ 0） |
 
-- 内訳: 既存テスト 105 件 + 新規追加テスト 25 件（`PixelRectTests` +6、`OverlaySelectionCalculatorTests` +8、`CaptureOverlayViewModelTests` +5、`CaptureCoordinatorTests` +2、`LowLevelKeyboardHookTests` +4）。
+- 内訳: 既存テスト 105 件 + 新規追加テスト 29 件（`PixelRectTests` +6、`OverlaySelectionCalculatorTests` +11、`CaptureOverlayViewModelTests` +6、`CaptureCoordinatorTests` +2、`LowLevelKeyboardHookTests` +4）。
 - 注記: 実際のデスクトップウィンドウ列挙・UI Automation・モーダルオーバーレイ表示（`ShowDialog` / `SetWindowPos` / `GetCursorPos`）を伴う対話動作は単体テストでは純粋ロジックおよび ViewModel 境界で検証しているため、実機での操作感は下記ポイントをご参照ください。
 
 ---
