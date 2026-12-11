@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF の PerMonitorV2 は app.manifest で宣言するため、NotifyIcon 用 WinForms 参照に伴う WFO0003 を抑止 -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <RootNamespace>NoteShot</RootNamespace>
+    <AssemblyName>NoteShot</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\icon.png" Link="Assets\icon.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+
+</Project>

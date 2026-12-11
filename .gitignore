@@ -1,0 +1,25 @@
+## .NET / Visual Studio / Build outputs
+bin/
+obj/
+out/
+dist/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+publish/
+
+## NoteShot runtime artifacts
+Captures/
+settings.json
+
+## Local reference / OS files
+sampleGEMINI.md
+Thumbs.db
+.DS_Store
+Desktop.ini
