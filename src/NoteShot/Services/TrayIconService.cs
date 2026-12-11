@@ -15,6 +15,7 @@ public sealed class TrayIconService : IDisposable
 
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ContextMenuStrip _contextMenu;
+    private readonly Forms.ToolStripMenuItem _captureRegionMenuItem;
     private readonly Forms.ToolStripMenuItem _showMenuItem;
     private readonly Forms.ToolStripMenuItem _exitMenuItem;
     private readonly Drawing.Font _boldMenuFont;
@@ -28,6 +29,11 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? ShowWindowRequested;
 
     /// <summary>
+    /// ユーザーが領域指定キャプチャメニューを選択したときに発生します。
+    /// </summary>
+    public event EventHandler? CaptureRegionRequested;
+
+    /// <summary>
     /// ユーザーが終了メニューを選択したときに発生します。
     /// </summary>
     public event EventHandler? ExitRequested;
@@ -39,6 +45,9 @@ public sealed class TrayIconService : IDisposable
     {
         _icon = LoadTrayIcon(out _ownsIcon);
 
+        _captureRegionMenuItem = new Forms.ToolStripMenuItem("領域を選択して撮影");
+        _captureRegionMenuItem.Click += OnCaptureRegionMenuItemClick;
+
         _showMenuItem = new Forms.ToolStripMenuItem("ウィンドウを表示");
         _boldMenuFont = new Drawing.Font(_showMenuItem.Font, Drawing.FontStyle.Bold);
         _showMenuItem.Font = _boldMenuFont;
@@ -48,6 +57,8 @@ public sealed class TrayIconService : IDisposable
         _exitMenuItem.Click += OnExitMenuItemClick;
 
         _contextMenu = new Forms.ContextMenuStrip();
+        _contextMenu.Items.Add(_captureRegionMenuItem);
+        _contextMenu.Items.Add(new Forms.ToolStripSeparator());
         _contextMenu.Items.Add(_showMenuItem);
         _contextMenu.Items.Add(new Forms.ToolStripSeparator());
         _contextMenu.Items.Add(_exitMenuItem);
@@ -75,6 +86,7 @@ public sealed class TrayIconService : IDisposable
         _disposed = true;
 
         _notifyIcon.MouseClick -= OnTrayIconMouseClick;
+        _captureRegionMenuItem.Click -= OnCaptureRegionMenuItemClick;
         _showMenuItem.Click -= OnShowMenuItemClick;
         _exitMenuItem.Click -= OnExitMenuItemClick;
 
@@ -119,6 +131,11 @@ public sealed class TrayIconService : IDisposable
         {
             ShowWindowRequested?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private void OnCaptureRegionMenuItemClick(object? sender, EventArgs e)
+    {
+        CaptureRegionRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnShowMenuItemClick(object? sender, EventArgs e)

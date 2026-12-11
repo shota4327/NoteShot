@@ -37,6 +37,48 @@ internal static class CaptureNativeMethods
     /// <summary>実効 DPI を取得する種別（MDT_EFFECTIVE_DPI）。</summary>
     internal const int MdtEffectiveDpi = 0;
 
+    /// <summary>DWM クローク状態を取得する属性（DWMWA_CLOAKED）。</summary>
+    internal const uint DwmwaCloaked = 14u;
+
+    /// <summary>拡張ウィンドウスタイルを取得するインデックス（GWL_EXSTYLE）。</summary>
+    internal const int GwlExStyle = -20;
+
+    /// <summary>クリック透過拡張ウィンドウスタイル（WS_EX_TRANSPARENT）。</summary>
+    internal const int WsExTransparent = 0x00000020;
+
+    /// <summary>レイヤードウィンドウ拡張スタイル（WS_EX_LAYERED）。</summary>
+    internal const int WsExLayered = 0x00080000;
+
+    /// <summary>ツールウィンドウ拡張スタイル（WS_EX_TOOLWINDOW）。</summary>
+    internal const int WsExToolWindow = 0x00000080;
+
+    /// <summary>最前面ウィンドウ（HWND_TOPMOST）を表す疑似ハンドル。</summary>
+    internal static readonly nint HwndTopMost = new(-1);
+
+    /// <summary>サイズを変更しない SetWindowPos フラグ（SWP_NOSIZE）。</summary>
+    internal const uint SwpNoSize = 0x0001u;
+
+    /// <summary>位置を変更しない SetWindowPos フラグ（SWP_NOMOVE）。</summary>
+    internal const uint SwpNoMove = 0x0002u;
+
+    /// <summary>Z オーダーを変更しない SetWindowPos フラグ（SWP_NOZORDER）。</summary>
+    internal const uint SwpNoZOrder = 0x0004u;
+
+    /// <summary>ウィンドウをアクティブ化しない SetWindowPos フラグ（SWP_NOACTIVATE）。</summary>
+    internal const uint SwpNoActivate = 0x0010u;
+
+    /// <summary>ウィンドウを表示する SetWindowPos フラグ（SWP_SHOWWINDOW）。</summary>
+    internal const uint SwpShowWindow = 0x0040u;
+
+    /// <summary>
+    /// ウィンドウ列挙コールバックのデリゲートです。
+    /// </summary>
+    /// <param name="hWnd">対象ウィンドウハンドル。</param>
+    /// <param name="lParam">ユーザー定義データ。</param>
+    /// <returns>列挙を継続する場合は <see langword="true"/>。</returns>
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal delegate bool EnumWindowsProc(nint hWnd, nint lParam);
+
     /// <summary>
     /// モニター列挙コールバックのデリゲートです。
     /// </summary>
@@ -138,6 +180,20 @@ internal static class CaptureNativeMethods
     internal static extern bool GetWindowRect(nint hWnd, out NativeRect lpRect);
 
     /// <summary>
+    /// 指定されたウィンドウのクライアント領域（タイトルバー・枠線を除く）矩形を取得します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetClientRect(nint hWnd, out NativeRect lpRect);
+
+    /// <summary>
+    /// 指定されたウィンドウのクライアント座標を物理スクリーン座標へ変換します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ClientToScreen(nint hWnd, ref NativePoint lpPoint);
+
+    /// <summary>
     /// 指定されたウィンドウのタイトル文字列長を取得します。
     /// </summary>
     [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW", ExactSpelling = true, SetLastError = true)]
@@ -155,6 +211,60 @@ internal static class CaptureNativeMethods
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetCursorPos(out NativePoint lpPoint);
+
+    /// <summary>
+    /// マウスカーソル位置を物理スクリーン座標へ移動します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetCursorPos(int x, int y);
+
+    /// <summary>
+    /// トップレベルウィンドウを Z オーダー順に列挙します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    /// <summary>
+    /// 指定された親ウィンドウ配下の子ウィンドウを列挙します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumChildWindows(nint hWndParent, EnumWindowsProc lpEnumFunc, nint lParam);
+
+    /// <summary>
+    /// 指定されたウィンドウが可視状態であるかを判定します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindowVisible(nint hWnd);
+
+    /// <summary>
+    /// 指定されたウィンドウのスタイルまたは拡張スタイルを取得します。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", ExactSpelling = true, SetLastError = true)]
+    internal static extern int GetWindowLongW(nint hWnd, int nIndex);
+
+    /// <summary>
+    /// 指定されたウィンドウのクラス名を取得します。
+    /// </summary>
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    internal static extern int GetClassNameW(nint hWnd, [Out] char[] lpClassName, int nMaxCount);
+
+    /// <summary>
+    /// ウィンドウの物理位置・サイズ・Z オーダーを変更します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetWindowPos(
+        nint hWnd,
+        nint hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
 
     /// <summary>
     /// 指定されたスクリーン座標に対応するモニターハンドルを取得します。
@@ -242,6 +352,16 @@ internal static class CaptureNativeMethods
         nint hwnd,
         uint dwAttribute,
         out NativeRect pvAttribute,
+        int cbAttribute);
+
+    /// <summary>
+    /// DWM 管理下のウィンドウ属性（整数値フラグなど）を取得します。
+    /// </summary>
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    internal static extern int DwmGetWindowAttribute(
+        nint hwnd,
+        uint dwAttribute,
+        out int pvAttribute,
         int cbAttribute);
 
     /// <summary>

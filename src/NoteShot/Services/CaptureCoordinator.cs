@@ -10,6 +10,7 @@ public sealed class CaptureCoordinator
     private readonly ICaptureService _captureService;
     private readonly ICaptureSaveService _saveService;
     private readonly IClipboardService _clipboardService;
+    private readonly IRegionSelectionService? _regionSelectionService;
 
     /// <summary>
     /// <see cref="CaptureCoordinator"/> クラスの新しいインスタンスを初期化します。
@@ -17,14 +18,17 @@ public sealed class CaptureCoordinator
     /// <param name="captureService">画面キャプチャサービス。</param>
     /// <param name="saveService">画像保存サービス。</param>
     /// <param name="clipboardService">クリップボードコピーサービス。</param>
+    /// <param name="regionSelectionService">領域選択オーバーレイサービス（省略可）。</param>
     public CaptureCoordinator(
         ICaptureService captureService,
         ICaptureSaveService saveService,
-        IClipboardService clipboardService)
+        IClipboardService clipboardService,
+        IRegionSelectionService? regionSelectionService = null)
     {
         _captureService = captureService ?? throw new ArgumentNullException(nameof(captureService));
         _saveService = saveService ?? throw new ArgumentNullException(nameof(saveService));
         _clipboardService = clipboardService ?? throw new ArgumentNullException(nameof(clipboardService));
+        _regionSelectionService = regionSelectionService;
     }
 
     /// <summary>
@@ -46,6 +50,7 @@ public sealed class CaptureCoordinator
         {
             CaptureMode.FullScreen => _captureService.CaptureFullScreen(settings.FullScreenTarget),
             CaptureMode.ActiveWindow => _captureService.CaptureActiveWindow(),
+            CaptureMode.Region => _regionSelectionService?.CaptureRegionInteractive(),
             _ => null
         };
 

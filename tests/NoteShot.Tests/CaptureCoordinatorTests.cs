@@ -100,6 +100,59 @@ public sealed class CaptureCoordinatorTests
         Assert.Null(coordinator.LastCaptureResult);
     }
 
+    /// <summary>
+    /// 領域選択モードで範囲が確定された場合に自動保存とクリップボードコピーが連携することを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_Region_SavesAndCopiesWhenConfirmed()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService();
+        var saveService = new FakeSaveService(@"C:\Captures\region.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var regionService = new FakeRegionSelectionService(
+            new CaptureResult(
+                image,
+                new PixelRect(50, 60, 300, 200),
+                CaptureMode.Region,
+                "Button",
+                new DateTimeOffset(2026, 12, 11, 16, 10, 0, TimeSpan.FromHours(9))));
+        var coordinator = new CaptureCoordinator(captureService, saveService, clipboardService, regionService);
+        var settings = new AppSettings { CopyImageToClipboard = true };
+
+        CaptureResult? result = coordinator.ExecuteCapture(CaptureMode.Region, settings);
+
+        Assert.NotNull(result);
+        Assert.Equal(1, regionService.CallCount);
+        Assert.Equal(1, saveService.CallCount);
+        Assert.Equal("Button", saveService.LastTitle);
+        Assert.Equal(1, clipboardService.CallCount);
+        Assert.Equal(@"C:\Captures\region.png", result.SavedFilePath);
+        Assert.True(result.CopiedToClipboard);
+        Assert.Equal(result, coordinator.LastCaptureResult);
+    }
+
+    /// <summary>
+    /// 領域選択モードがキャンセルされた場合に保存やクリップボードコピーが実行されないことを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_RegionWhenCancelled_ReturnsNullWithoutSideEffects()
+    {
+        var captureService = new FakeCaptureService();
+        var saveService = new FakeSaveService(@"C:\Captures\unused.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var regionService = new FakeRegionSelectionService(result: null);
+        var coordinator = new CaptureCoordinator(captureService, saveService, clipboardService, regionService);
+
+        CaptureResult? result = coordinator.ExecuteCapture(CaptureMode.Region, AppSettings.CreateDefault());
+
+        Assert.Null(result);
+        Assert.Equal(1, regionService.CallCount);
+        Assert.Equal(0, saveService.CallCount);
+        Assert.Equal(0, clipboardService.CallCount);
+        Assert.Null(coordinator.LastCaptureResult);
+    }
+
     private static BitmapSource CreateDummyBitmap()
     {
         byte[] pixels = [255, 255, 255, 255];
@@ -146,6 +199,17 @@ public sealed class CaptureCoordinatorTests
         {
             CallCount++;
             return returnSuccess;
+        }
+    }
+
+    private sealed class FakeRegionSelectionService(CaptureResult? result) : IRegionSelectionService
+    {
+        public int CallCount { get; private set; }
+
+        public CaptureResult? CaptureRegionInteractive()
+        {
+            CallCount++;
+            return result;
         }
     }
 }

@@ -31,6 +31,20 @@ public sealed class HotkeyHookMatcher
     private readonly HashSet<int> _swallowedVirtualKeys = [];
 
     /// <summary>
+    /// 現在フック対象として保持されているホットキーバインド件数を取得します。
+    /// </summary>
+    public int BindingCount
+    {
+        get
+        {
+            lock (_syncLock)
+            {
+                return _bindings.Count;
+            }
+        }
+    }
+
+    /// <summary>
     /// フック対象とするホットキーバインドを更新します。
     /// </summary>
     /// <param name="bindings">モードごとのジェスチャーマップ。</param>

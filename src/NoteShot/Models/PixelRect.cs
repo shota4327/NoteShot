@@ -97,4 +97,72 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 
         return FromEdges(left, top, right, bottom);
     }
+
+    /// <summary>
+    /// 2 つの物理座標点（両端ピクセルを含む）を正規化して <see cref="PixelRect"/> を生成します。
+    /// </summary>
+    /// <param name="x1">始点 X 座標。</param>
+    /// <param name="y1">始点 Y 座標。</param>
+    /// <param name="x2">終点 X 座標。</param>
+    /// <param name="y2">終点 Y 座標。</param>
+    /// <returns>同一点指定時でも最小 1×1 ピクセルとなる正規化済み矩形。</returns>
+    public static PixelRect FromPoints(int x1, int y1, int x2, int y2)
+    {
+        int left = Math.Min(x1, x2);
+        int top = Math.Min(y1, y2);
+        int right = Math.Max(x1, x2) + 1;
+        int bottom = Math.Max(y1, y2) + 1;
+
+        return FromEdges(left, top, right, bottom);
+    }
+
+    /// <summary>
+    /// 矩形サイズを維持したまま指定量だけ移動し、境界矩形内へクランプします。
+    /// </summary>
+    /// <param name="dx">水平移動量（物理ピクセル）。</param>
+    /// <param name="dy">垂直移動量（物理ピクセル）。</param>
+    /// <param name="bounds">移動先の許容境界矩形。</param>
+    /// <returns>移動・クランプ後の矩形。いずれかが空の場合は <see cref="Empty"/>。</returns>
+    public PixelRect TranslateClamped(int dx, int dy, PixelRect bounds)
+    {
+        if (IsEmpty || bounds.IsEmpty)
+        {
+            return Empty;
+        }
+
+        int width = Math.Min(Width, bounds.Width);
+        int height = Math.Min(Height, bounds.Height);
+        int maxLeft = bounds.Right - width;
+        int maxTop = bounds.Bottom - height;
+
+        int nextLeft = Math.Clamp(X + dx, bounds.Left, maxLeft);
+        int nextTop = Math.Clamp(Y + dy, bounds.Top, maxTop);
+
+        return new PixelRect(nextLeft, nextTop, width, height);
+    }
+
+    /// <summary>
+    /// 左上基準を維持しつつ幅と高さを増減し、最小 1×1 および境界矩形内へクランプします。
+    /// </summary>
+    /// <param name="deltaWidth">幅の増減量（物理ピクセル）。</param>
+    /// <param name="deltaHeight">高さの増減量（物理ピクセル）。</param>
+    /// <param name="bounds">サイズ変更後の許容境界矩形。</param>
+    /// <returns>サイズ変更・クランプ後の矩形。いずれかが空の場合は <see cref="Empty"/>。</returns>
+    public PixelRect ResizeClamped(int deltaWidth, int deltaHeight, PixelRect bounds)
+    {
+        if (IsEmpty || bounds.IsEmpty)
+        {
+            return Empty;
+        }
+
+        int left = Math.Clamp(X, bounds.Left, bounds.Right - 1);
+        int top = Math.Clamp(Y, bounds.Top, bounds.Bottom - 1);
+        int maxWidth = bounds.Right - left;
+        int maxHeight = bounds.Bottom - top;
+
+        int nextWidth = Math.Clamp(Width + deltaWidth, 1, maxWidth);
+        int nextHeight = Math.Clamp(Height + deltaHeight, 1, maxHeight);
+
+        return new PixelRect(left, top, nextWidth, nextHeight);
+    }
 }
