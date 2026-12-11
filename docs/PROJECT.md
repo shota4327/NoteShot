@@ -11,7 +11,7 @@
 - [x] ライセンス（MIT）、`.gitattributes`（LF統一）、`.gitignore`、`Directory.Build.props` 整備
 - [x] 開発原則（`GEMINI.md`）、基本設計書（`docs/basic_design.md`）、`README.md`、`CHANGELOG.md` 作成
 - [x] .NET 10 WPF ソリューション（`src/NoteShot`）および xUnit テスト（`tests/NoteShot.Tests`）構築
-- [x] 配布スクリプト（`build.ps1`）およびアイコン組み込み（`icon.png`）
+- [x] 配布スクリプト（`build.ps1`、原則フレームワーク依存版のみ）およびアイコン組み込み（`icon.png` / `icon.ico`）
 
 ## Phase 1: MVP（常駐・基本キャプチャ・QR自動読み取り）
 - [ ] 単一インスタンス制御およびタスクトレイ常駐（`NotifyIcon`）

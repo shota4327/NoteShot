@@ -10,9 +10,11 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <RootNamespace>NoteShot</RootNamespace>
     <AssemblyName>NoteShot</AssemblyName>
+    <ApplicationIcon>..\..\icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="..\..\icon.ico" Link="Assets\icon.ico" />
     <Resource Include="..\..\icon.png" Link="Assets\icon.png" />
   </ItemGroup>
 

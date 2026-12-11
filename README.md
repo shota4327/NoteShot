@@ -55,15 +55,14 @@ dotnet test NoteShot.sln --no-restore
 
 ### 配布用バイナリの出力
 
+原則として **フレームワーク依存版のみ** をビルドします。単一実行ファイル（自己完結版）のビルドは、ユーザーから明示的な指示があった場合のみ実行してください。
+
 ```powershell
-# フレームワーク依存版（dist/NoteShot/ に出力）
+# 原則：フレームワーク依存版（dist/NoteShot/ に出力）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 自己完結・単一ファイル版（dist/self-contained/ に出力）
+# 明示的指示がある場合のみ：自己完結・単一ファイル版（dist/self-contained/ に出力）
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target self-contained
-
-# 両方を出力
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target all
 ```
 
 ---
