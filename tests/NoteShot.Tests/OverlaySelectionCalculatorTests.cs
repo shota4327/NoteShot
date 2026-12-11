@@ -171,7 +171,7 @@ public sealed class OverlaySelectionCalculatorTests
         var candidates = new List<DetectedRegion>
         {
             new(new PixelRect(100, 100, 1000, 700), "エクスプローラー", ZOrder: 0, Depth: 0, explorerHwnd, IsTopLevelWindow: true),
-            new(new PixelRect(102, 142, 996, 656), "ShellTabWindowClass", ZOrder: 0, Depth: 1, explorerHwnd, IsTopLevelWindow: false),
+            new(new PixelRect(102, 102, 996, 696), "ShellTabWindowClass", ZOrder: 0, Depth: 1, explorerHwnd, IsTopLevelWindow: false),
             new(new PixelRect(200, 200, 60, 40), "SmallButton", ZOrder: 0, Depth: 2, explorerHwnd, IsTopLevelWindow: false)
         };
 
@@ -237,6 +237,39 @@ public sealed class OverlaySelectionCalculatorTests
         Assert.Equal(3, hierarchy.Count);
         Assert.Equal("FilesPane", hierarchy[0].Title);
         Assert.Equal("Explorer", hierarchy[1].Title);
+        Assert.Equal("Desktop", hierarchy[2].Title);
+    }
+
+    /// <summary>
+    /// 面積比が 85% を超えていてもタイトルバーを除外したクライアント領域は例外的に検出され、
+    /// タイトルバー上ではウィンドウ全体が優先されることを検証します。
+    /// </summary>
+    [Fact]
+    public void FindHitRegion_AllowsTitleBarExcludedClientAreaAndPrefersWindowOnTitleBar()
+    {
+        var monitors = new List<MonitorInfo>
+        {
+            new(new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, true)
+        };
+        var notepadHwnd = new nint(303);
+        var windowBounds = new PixelRect(100, 100, 1000, 700);
+        var clientBounds = new PixelRect(101, 132, 998, 667);
+
+        var candidates = new List<DetectedRegion>
+        {
+            new(windowBounds, "メモ帳", ZOrder: 0, Depth: 0, notepadHwnd, IsTopLevelWindow: true),
+            new(clientBounds, "メモ帳", ZOrder: 0, Depth: 1, notepadHwnd, IsTopLevelWindow: false)
+        };
+
+        DetectedRegion? clientHit = OverlaySelectionCalculator.FindHitRegion(candidates, monitors, 300, 300);
+        DetectedRegion? titleBarHit = OverlaySelectionCalculator.FindHitRegion(candidates, monitors, 300, 115);
+        IReadOnlyList<DetectedRegion> hierarchy = OverlaySelectionCalculator.GetHitRegionHierarchy(candidates, monitors, 300, 300);
+
+        Assert.Equal(clientBounds, clientHit?.Bounds);
+        Assert.Equal(windowBounds, titleBarHit?.Bounds);
+        Assert.Equal(3, hierarchy.Count);
+        Assert.Equal(clientBounds, hierarchy[0].Bounds);
+        Assert.Equal(windowBounds, hierarchy[1].Bounds);
         Assert.Equal("Desktop", hierarchy[2].Title);
     }
 }

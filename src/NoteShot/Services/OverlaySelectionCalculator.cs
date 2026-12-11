@@ -42,6 +42,11 @@ public static class OverlaySelectionCalculator
     /// </summary>
     public const double WindowBorderPreferenceDip = 12.0;
 
+    /// <summary>
+    /// タイトルバーを除外したクライアント領域とみなす最小上端オフセット（物理ピクセル）。
+    /// </summary>
+    public const int MinTitleBarExclusionPx = 16;
+
     private const int DuplicateBoundsTolerancePx = 8;
     private const string DesktopFallbackTitle = "Desktop";
 
@@ -176,6 +181,7 @@ public static class OverlaySelectionCalculator
 
     /// <summary>
     /// 子ウィンドウまたは UI 要素が自動検出のサブ領域として有効（十分なサイズがあり、かつ親全体を覆うラッパーでない）かを判定します。
+    /// ただし、タイトルバー部分を除外した標準アプリのクライアント領域は面積比 85% 超でも例外的に許可します。
     /// </summary>
     public static bool ShouldIncludeSubRegion(PixelRect childBounds, PixelRect ownerWindowBounds)
     {
@@ -190,7 +196,21 @@ public static class OverlaySelectionCalculator
         }
 
         double areaRatio = (double)childBounds.Area / ownerWindowBounds.Area;
-        return areaRatio <= MaxSubRegionAreaRatio;
+        return areaRatio <= MaxSubRegionAreaRatio || IsTitleBarExcludedClientArea(childBounds, ownerWindowBounds);
+    }
+
+    /// <summary>
+    /// タイトルバー部分を除いたウィンドウクライアント領域（全面ラッパーではない除外領域）であるかを判定します。
+    /// </summary>
+    public static bool IsTitleBarExcludedClientArea(PixelRect childBounds, PixelRect ownerWindowBounds)
+    {
+        if (childBounds.IsEmpty || ownerWindowBounds.IsEmpty)
+        {
+            return false;
+        }
+
+        return childBounds.Top >= ownerWindowBounds.Top + MinTitleBarExclusionPx
+            && !AreNearlySameBounds(childBounds, ownerWindowBounds);
     }
 
     /// <summary>

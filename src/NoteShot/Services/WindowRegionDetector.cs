@@ -85,6 +85,7 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
             {
                 int currentZ = zOrder++;
                 regions.Add(new DetectedRegion(bounds, title, currentZ, Depth: 0, hwnd, IsTopLevelWindow: true));
+                TryAddClientAreaRegion(hwnd, currentZ, bounds, title, regions);
                 CollectChildWindows(hwnd, currentZ, bounds, title, regions);
             }
 
@@ -323,6 +324,38 @@ public sealed class WindowRegionDetector : IWindowRegionDetector
 
         title = GetWindowTitle(hwnd);
         return true;
+    }
+
+    private static void TryAddClientAreaRegion(
+        nint ownerHwnd,
+        int ownerZOrder,
+        PixelRect ownerBounds,
+        string ownerTitle,
+        List<DetectedRegion> regions)
+    {
+        if (!CaptureNativeMethods.GetClientRect(ownerHwnd, out CaptureNativeMethods.NativeRect clientRect))
+        {
+            return;
+        }
+
+        int width = clientRect.Right - clientRect.Left;
+        int height = clientRect.Bottom - clientRect.Top;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        var topLeft = new CaptureNativeMethods.NativePoint { X = clientRect.Left, Y = clientRect.Top };
+        if (!CaptureNativeMethods.ClientToScreen(ownerHwnd, ref topLeft))
+        {
+            return;
+        }
+
+        var clientBounds = new PixelRect(topLeft.X, topLeft.Y, width, height).Intersect(ownerBounds);
+        if (OverlaySelectionCalculator.ShouldIncludeSubRegion(clientBounds, ownerBounds))
+        {
+            regions.Add(new DetectedRegion(clientBounds, ownerTitle, ownerZOrder, Depth: 1, ownerHwnd, IsTopLevelWindow: false));
+        }
     }
 
     private static void CollectChildWindows(

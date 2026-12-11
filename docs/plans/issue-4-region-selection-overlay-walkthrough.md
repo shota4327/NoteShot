@@ -22,6 +22,10 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
    - 子ウィンドウおよび UI Automation 要素の検出基準を見直し、細小要素（80×80px 未満）や親ウィンドウ面積の 85% を超える全面ラッパー子要素を除外し、UI Automation は構造コンテナ種別（`Pane`, `Document`, `Group`, `List`, `Tree`, `DataGrid`, `Table`, `Tab`, `Window`）のみを採用するよう改善しました。
    - ウィンドウ上部のタイトルバー／タブ帯（40 DIP）や外周フレーム帯（12 DIP）にカーソルがある場合はウィンドウ全体を既定選択するようにし、エクスプローラー等でも確実にウィンドウ全体を狙えるようにしました。
    - ホバー中のマウスホイールまたは `Tab` / `Shift + Tab` で、カーソル配下の重複除外済み候補階層（主要ペイン ↔ ウィンドウ全体 ↔ モニター全体）を循環切り替えできるようにしました。
+7. **タイトルバー除外クライアント領域の例外検出と右クリック解放消費による背面誤爆防止**
+   - `OverlaySelectionCalculator.IsTitleBarExcludedClientArea` を追加し、親ウィンドウ面積の 85% を超える子領域であっても上端が `MinTitleBarExclusionPx`（16px）以上下がってタイトルバーを除外しているクライアント領域は例外的に許可するようにしました（タイトルバー込み全面ラッパーは引き続き除外）。
+   - `WindowRegionDetector` にて `GetClientRect` + `ClientToScreen` により標準アプリのクライアント領域を自動収集するようにし、ウィンドウ内部ホバー時はタイトルバーを除いた領域、タイトルバー／外周ホバー時はウィンドウ全体を狙えるようにしました。
+   - `CaptureOverlayWindow` の右クリックキャンセル処理を `MouseRightButtonDown` での即終了から「押下時 `CaptureMouse()` 捕捉 → `MouseRightButtonUp` 完全消費 → `Dispatcher.BeginInvoke` で `HandleRightClick()` 実行」および `ContextMenuOpening` 抑止へ変更し、デスクトップ等の背面コンテキストメニュー誤表示を防止しました。
 
 ---
 
@@ -29,7 +33,7 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 
 | 種別 | パス | 内容 |
 | :--- | :--- | :--- |
-| 編集 | `src/NoteShot/Native/CaptureNativeMethods.cs` | ウィンドウ列挙・DWM クローク・`SetWindowPos`・`SetCursorPos` の P/Invoke 追加 |
+| 編集 | `src/NoteShot/Native/CaptureNativeMethods.cs` | ウィンドウ列挙・DWM クローク・クライアント領域・`SetWindowPos`・`SetCursorPos` の P/Invoke 追加 |
 | 編集 | `src/NoteShot/Native/HotkeyNativeMethods.cs` | 専用フックメッセージループ用の `GetMessageW`・`PeekMessageW`・`PostThreadMessageW`・`GetCurrentThreadId` 等を追加 |
 | 編集 | `src/NoteShot/Services/LowLevelKeyboardHook.cs` | 専用バックグラウンドメッセージループスレッドでのフック登録・終了制御へ改修 |
 | 新規 | `src/NoteShot/Models/DetectedRegion.cs` | 自動検出ウィンドウ／UI 要素の物理矩形・Z オーダー保持レコード |
@@ -46,8 +50,8 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 | 新規 | `src/NoteShot/Views/CaptureOverlayWindow.xaml.cs` | 物理境界配置・DPI 追従・物理カーソル同期・UIA バックグラウンド走査ライフサイクル |
 | 編集 | `src/NoteShot/App.xaml.cs` | `RegionSelectionService` 初期化、`CaptureMode.Region` ホットキーおよびトレイメニュー連携 |
 | 編集 | `tests/NoteShot.Tests/PixelRectTests.cs` | `FromPoints`・`TranslateClamped`・`ResizeClamped` の単体テスト追加（6 ケース） |
-| 新規 | `tests/NoteShot.Tests/OverlaySelectionCalculatorTests.cs` | 閾値・混在 DPI 変換・モニター端フリップ・Z オーダーヒットテスト・切り抜きの単体テスト（8 ケース） |
-| 新規 | `tests/NoteShot.Tests/CaptureOverlayViewModelTests.cs` | クリック即撮影・逆ドラッグ・右クリック復帰/キャンセル・矢印 1px 微調整・UIA マージのテスト（5 ケース） |
+| 新規 | `tests/NoteShot.Tests/OverlaySelectionCalculatorTests.cs` | 閾値・混在 DPI 変換・モニター端フリップ・Z オーダー／クライアント領域ヒットテスト・切り抜きの単体テスト（12 ケース） |
+| 新規 | `tests/NoteShot.Tests/CaptureOverlayViewModelTests.cs` | クリック即撮影・逆ドラッグ・右クリック復帰/キャンセル・矢印 1px 微調整・UIA マージ・枠切替のテスト（6 ケース） |
 | 編集 | `tests/NoteShot.Tests/CaptureCoordinatorTests.cs` | `CaptureMode.Region` 確定／キャンセル連携テスト追加（2 ケース） |
 | 新規 | `tests/NoteShot.Tests/LowLevelKeyboardHookTests.cs` | 専用スレッド登録・再更新・アンインストール/再登録・破棄の単体テスト（4 ケース） |
 | 編集 | `Directory.Build.props` | バージョン 4 項目を `0.5.0`（`0.5.0.0`）へ更新 |
@@ -61,9 +65,9 @@ GitHub Issue #4 に対応し、NoteShot（Phase 1）の Screenpresso 風「画�
 | 検証項目 | コマンド | 結果 |
 | :--- | :--- | :--- |
 | ビルド検証 | `dotnet build NoteShot.sln --no-restore -m:1 --disable-build-servers` | 成功（警告 0、エラー 0） |
-| 単体テスト | `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers` | 成功（合計 134 件: 合格 134、失敗 0、スキップ 0） |
+| 単体テスト | `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers` | 成功（合計 135 件: 合格 135、失敗 0、スキップ 0） |
 
-- 内訳: 既存テスト 105 件 + 新規追加テスト 29 件（`PixelRectTests` +6、`OverlaySelectionCalculatorTests` +11、`CaptureOverlayViewModelTests` +6、`CaptureCoordinatorTests` +2、`LowLevelKeyboardHookTests` +4）。
+- 内訳: 既存テスト 105 件 + 新規追加テスト 30 件（`PixelRectTests` +6、`OverlaySelectionCalculatorTests` +12、`CaptureOverlayViewModelTests` +6、`CaptureCoordinatorTests` +2、`LowLevelKeyboardHookTests` +4）。
 - 注記: 実際のデスクトップウィンドウ列挙・UI Automation・モーダルオーバーレイ表示（`ShowDialog` / `SetWindowPos` / `GetCursorPos`）を伴う対話動作は単体テストでは純粋ロジックおよび ViewModel 境界で検証しているため、実機での操作感は下記ポイントをご参照ください。
 
 ---

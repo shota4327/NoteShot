@@ -1,8 +1,10 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using NoteShot.Models;
 using NoteShot.Native;
 using NoteShot.Services;
@@ -23,6 +25,7 @@ public partial class CaptureOverlayWindow : Window
     private readonly IWindowRegionDetector _windowRegionDetector;
     private CancellationTokenSource? _uiAutomationCts;
     private bool _isApplyingBounds;
+    private bool _isRightClickPending;
     private bool _isClosed;
 
     /// <summary>
@@ -54,7 +57,9 @@ public partial class CaptureOverlayWindow : Window
         MouseMove += OnOverlayMouseMove;
         MouseLeftButtonUp += OnOverlayMouseLeftButtonUp;
         MouseRightButtonDown += OnOverlayMouseRightButtonDown;
+        MouseRightButtonUp += OnOverlayMouseRightButtonUp;
         MouseWheel += OnOverlayMouseWheel;
+        ContextMenuOpening += OnOverlayContextMenuOpening;
         KeyDown += OnOverlayKeyDown;
     }
 
@@ -114,7 +119,9 @@ public partial class CaptureOverlayWindow : Window
         MouseMove -= OnOverlayMouseMove;
         MouseLeftButtonUp -= OnOverlayMouseLeftButtonUp;
         MouseRightButtonDown -= OnOverlayMouseRightButtonDown;
+        MouseRightButtonUp -= OnOverlayMouseRightButtonUp;
         MouseWheel -= OnOverlayMouseWheel;
+        ContextMenuOpening -= OnOverlayContextMenuOpening;
         KeyDown -= OnOverlayKeyDown;
     }
 
@@ -174,12 +181,37 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnOverlayMouseRightButtonDown(object sender, WpfMouseButtonEventArgs e)
     {
-        if (IsMouseCaptured)
+        // WM_RBUTTONUP / WM_CONTEXTMENU が背面のデスクトップや他アプリへ貫通しないよう押下時点では閉じず捕捉する
+        _isRightClickPending = true;
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnOverlayMouseRightButtonUp(object sender, WpfMouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (IsMouseCaptured && Mouse.LeftButton != MouseButtonState.Pressed)
         {
             ReleaseMouseCapture();
         }
 
-        _viewModel.HandleRightClick();
+        if (!_isRightClickPending)
+        {
+            return;
+        }
+
+        _isRightClickPending = false;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!_isClosed)
+            {
+                _viewModel.HandleRightClick();
+            }
+        });
+    }
+
+    private void OnOverlayContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
         e.Handled = true;
     }
 

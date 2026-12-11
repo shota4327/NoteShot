@@ -180,6 +180,20 @@ internal static class CaptureNativeMethods
     internal static extern bool GetWindowRect(nint hWnd, out NativeRect lpRect);
 
     /// <summary>
+    /// 指定されたウィンドウのクライアント領域（タイトルバー・枠線を除く）矩形を取得します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetClientRect(nint hWnd, out NativeRect lpRect);
+
+    /// <summary>
+    /// 指定されたウィンドウのクライアント座標を物理スクリーン座標へ変換します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ClientToScreen(nint hWnd, ref NativePoint lpPoint);
+
+    /// <summary>
     /// 指定されたウィンドウのタイトル文字列長を取得します。
     /// </summary>
     [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW", ExactSpelling = true, SetLastError = true)]
