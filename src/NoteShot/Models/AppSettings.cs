@@ -1,0 +1,161 @@
+namespace NoteShot.Models;
+
+/// <summary>
+/// NoteShot のポータブル設定（settings.json）を表す設定モデルです。
+/// </summary>
+public sealed class AppSettings
+{
+    /// <summary>
+    /// 既定の保存先フォルダ名（実行ファイルと同階層基準）。
+    /// </summary>
+    public const string DefaultSaveDirectory = "Captures";
+
+    /// <summary>
+    /// 既定の保存ファイル名テンプレート。
+    /// </summary>
+    public const string DefaultFileNameTemplate = "{Date}_{Time}_{Title}";
+
+    /// <summary>
+    /// 既定の JPEG 保存品質。
+    /// </summary>
+    public const int DefaultJpegQuality = 90;
+
+    /// <summary>
+    /// JPEG 保存品質の最小値。
+    /// </summary>
+    public const int MinJpegQuality = 1;
+
+    /// <summary>
+    /// JPEG 保存品質の最大値。
+    /// </summary>
+    public const int MaxJpegQuality = 100;
+
+    /// <summary>
+    /// 既定の遅延キャプチャ待機秒数。
+    /// </summary>
+    public const int DefaultDelaySeconds = 3;
+
+    /// <summary>
+    /// 遅延キャプチャ待機秒数の最小値。
+    /// </summary>
+    public const int MinDelaySeconds = 1;
+
+    /// <summary>
+    /// 遅延キャプチャ待機秒数の最大値。
+    /// </summary>
+    public const int MaxDelaySeconds = 30;
+
+    /// <summary>
+    /// キャプチャ画像の保存先フォルダパス（相対または絶対パス）を取得または設定します。
+    /// </summary>
+    public string SaveDirectory { get; set; } = DefaultSaveDirectory;
+
+    /// <summary>
+    /// キャプチャ画像の保存形式を取得または設定します。
+    /// </summary>
+    public ImageSaveFormat ImageFormat { get; set; } = ImageSaveFormat.Png;
+
+    /// <summary>
+    /// JPEG 保存時の画質（1〜100）を取得または設定します。
+    /// </summary>
+    public int JpegQuality { get; set; } = DefaultJpegQuality;
+
+    /// <summary>
+    /// 保存ファイル名の命名テンプレートを取得または設定します。
+    /// </summary>
+    public string FileNameTemplate { get; set; } = DefaultFileNameTemplate;
+
+    /// <summary>
+    /// 撮影画像内の QR コードを自動読み取り・クリップボードコピーするかを取得または設定します。
+    /// </summary>
+    public bool EnableQrAutoRead { get; set; } = true;
+
+    /// <summary>
+    /// 撮影画像をクリップボードへ自動コピーするかを取得または設定します。
+    /// </summary>
+    public bool CopyImageToClipboard { get; set; } = true;
+
+    /// <summary>
+    /// 撮影画像にマウスカーソルを含めるかを取得または設定します。
+    /// </summary>
+    public bool IncludeMouseCursor { get; set; }
+
+    /// <summary>
+    /// 撮影完了時にトースト通知を表示するかを取得または設定します。
+    /// </summary>
+    public bool ShowCompletionNotification { get; set; } = true;
+
+    /// <summary>
+    /// 撮影完了時にシャッター音を再生するかを取得または設定します。
+    /// </summary>
+    public bool PlayShutterSound { get; set; }
+
+    /// <summary>
+    /// 遅延キャプチャ時のカウントダウン秒数（1〜30）を取得または設定します。
+    /// </summary>
+    public int DelaySeconds { get; set; } = DefaultDelaySeconds;
+
+    /// <summary>
+    /// 起動時にウィンドウを開かずタスクトレイへ格納して常駐するかを取得または設定します。
+    /// </summary>
+    public bool StartMinimizedToTray { get; set; }
+
+    /// <summary>
+    /// Windows ログオン時の自動起動を有効にするかを取得または設定します。
+    /// </summary>
+    public bool RunAtStartup { get; set; }
+
+    /// <summary>
+    /// 履歴の最大保存件数（null の場合は無制限）を取得または設定します。
+    /// </summary>
+    public int? MaxHistoryCount { get; set; }
+
+    /// <summary>
+    /// 履歴の最大保存日数（null の場合は無制限）を取得または設定します。
+    /// </summary>
+    public int? MaxHistoryDays { get; set; }
+
+    /// <summary>
+    /// 履歴削除時にごみ箱へ移動するかを取得または設定します。
+    /// </summary>
+    public bool DeleteToRecycleBin { get; set; } = true;
+
+    /// <summary>
+    /// ホットキー設定を取得または設定します。
+    /// </summary>
+    public HotkeySettings Hotkeys { get; set; } = HotkeySettings.CreateDefault();
+
+    /// <summary>
+    /// 既定値で初期化された <see cref="AppSettings"/> を生成します。
+    /// </summary>
+    /// <returns>既定設定インスタンス。</returns>
+    public static AppSettings CreateDefault() => new();
+
+    /// <summary>
+    /// 範囲外の数値や不正な文字列値を安全な有効範囲・既定値へ正規化します。
+    /// </summary>
+    public void Normalize()
+    {
+        SaveDirectory = string.IsNullOrWhiteSpace(SaveDirectory)
+            ? DefaultSaveDirectory
+            : SaveDirectory.Trim();
+
+        if (!Enum.IsDefined(ImageFormat))
+        {
+            ImageFormat = ImageSaveFormat.Png;
+        }
+
+        JpegQuality = Math.Clamp(JpegQuality, MinJpegQuality, MaxJpegQuality);
+
+        FileNameTemplate = string.IsNullOrWhiteSpace(FileNameTemplate)
+            ? DefaultFileNameTemplate
+            : FileNameTemplate.Trim();
+
+        DelaySeconds = Math.Clamp(DelaySeconds, MinDelaySeconds, MaxDelaySeconds);
+        MaxHistoryCount = MaxHistoryCount is > 0 ? MaxHistoryCount : null;
+        MaxHistoryDays = MaxHistoryDays is > 0 ? MaxHistoryDays : null;
+
+        Hotkeys ??= HotkeySettings.CreateDefault();
+        Hotkeys.Normalize();
+    }
+}
