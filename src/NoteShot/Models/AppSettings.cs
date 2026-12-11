@@ -66,6 +66,11 @@ public sealed class AppSettings
     public string FileNameTemplate { get; set; } = DefaultFileNameTemplate;
 
     /// <summary>
+    /// 全画面キャプチャの対象モニター範囲を取得または設定します。
+    /// </summary>
+    public FullScreenCaptureTarget FullScreenTarget { get; set; } = FullScreenCaptureTarget.AllMonitors;
+
+    /// <summary>
     /// 撮影画像内の QR コードを自動読み取り・クリップボードコピーするかを取得または設定します。
     /// </summary>
     public bool EnableQrAutoRead { get; set; } = true;
@@ -150,6 +155,11 @@ public sealed class AppSettings
         FileNameTemplate = string.IsNullOrWhiteSpace(FileNameTemplate)
             ? DefaultFileNameTemplate
             : FileNameTemplate.Trim();
+
+        if (!Enum.IsDefined(FullScreenTarget))
+        {
+            FullScreenTarget = FullScreenCaptureTarget.AllMonitors;
+        }
 
         DelaySeconds = Math.Clamp(DelaySeconds, MinDelaySeconds, MaxDelaySeconds);
         MaxHistoryCount = MaxHistoryCount is > 0 ? MaxHistoryCount : null;

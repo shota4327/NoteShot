@@ -13,6 +13,7 @@ public partial class App : System.Windows.Application
 {
     private SingleInstanceService? _singleInstanceService;
     private SettingsService? _settingsService;
+    private CaptureCoordinator? _captureCoordinator;
     private TrayIconService? _trayIconService;
     private HotkeyService? _hotkeyService;
     private MainWindow? _mainWindow;
@@ -28,9 +29,14 @@ public partial class App : System.Windows.Application
     public HotkeyRegistrationSummary? LastHotkeyRegistrationSummary => _hotkeyService?.LastRegistrationSummary;
 
     /// <summary>
-    /// 直近でホットキーからトリガーされた撮影モードを取得します（Issue #3/#4 連携用フック状態）。
+    /// 直近でホットキーからトリガーされた撮影モードを取得します（Issue #4 連携用フック状態）。
     /// </summary>
     public CaptureMode? LastTriggeredCaptureMode { get; private set; }
+
+    /// <summary>
+    /// 直近で完了したキャプチャ結果を取得します。
+    /// </summary>
+    public CaptureResult? LastCaptureResult => _captureCoordinator?.LastCaptureResult;
 
     /// <inheritdoc />
     protected override void OnStartup(StartupEventArgs e)
@@ -44,6 +50,7 @@ public partial class App : System.Windows.Application
         }
 
         InitializeSettings();
+        InitializeCaptureServices();
         InitializeMainWindowAndTray();
         InitializeHotkeys();
         _singleInstanceService?.StartListening(OnSingleInstanceMessageReceived);
@@ -113,6 +120,20 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void InitializeCaptureServices()
+    {
+        if (_settingsService is null)
+        {
+            return;
+        }
+
+        var dpiCoordinateService = new DpiCoordinateService();
+        var captureService = new CaptureService(dpiCoordinateService);
+        var saveService = new CaptureSaveService(_settingsService);
+        var clipboardService = new ClipboardService();
+        _captureCoordinator = new CaptureCoordinator(captureService, saveService, clipboardService);
+    }
+
     private void InitializeMainWindowAndTray()
     {
         _mainWindow = new MainWindow();
@@ -133,7 +154,24 @@ public partial class App : System.Windows.Application
     private void OnHotkeyTriggered(object? sender, HotkeyTriggeredEventArgs e)
     {
         LastTriggeredCaptureMode = e.Mode;
-        // TODO(Issue #3/#4): 各キャプチャモード（CaptureService / 領域選択オーバーレイ）へディスパッチする
+
+        if (e.Mode is CaptureMode.FullScreen or CaptureMode.ActiveWindow)
+        {
+            try
+            {
+                CaptureResult? result = _captureCoordinator?.ExecuteCapture(e.Mode, CurrentSettings);
+                Debug.WriteLine($"Capture completed: Mode={e.Mode}, SavedPath={result?.SavedFilePath}, Copied={result?.CopiedToClipboard}");
+            }
+            catch (Exception ex)
+            {
+                // 常駐アプリが撮影・保存時の単発エラーで終了しないよう例外を捕捉して記録する
+                Debug.WriteLine($"Capture failed: Mode={e.Mode}, Error={ex}");
+            }
+
+            return;
+        }
+
+        // TODO(Issue #4+): 領域選択・前回領域・遅延キャプチャをオーバーレイ実装後にディスパッチする
         Debug.WriteLine($"Hotkey triggered: Mode={e.Mode}, Gesture={e.Gesture}, ViaHook={e.ViaLowLevelHook}");
     }
 
