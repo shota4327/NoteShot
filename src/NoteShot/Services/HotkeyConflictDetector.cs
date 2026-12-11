@@ -16,7 +16,8 @@ public static class HotkeyConflictDetector
         CaptureMode.ActiveWindow,
         CaptureMode.FullScreen,
         CaptureMode.LastRegion,
-        CaptureMode.DelayedCapture
+        CaptureMode.DelayedCapture,
+        CaptureMode.OpenWorkspace
     ];
 
     /// <summary>
@@ -34,7 +35,8 @@ public static class HotkeyConflictDetector
             [CaptureMode.ActiveWindow] = settings.ActiveWindow,
             [CaptureMode.FullScreen] = settings.FullScreen,
             [CaptureMode.LastRegion] = settings.LastRegion,
-            [CaptureMode.DelayedCapture] = settings.DelayedCapture
+            [CaptureMode.DelayedCapture] = settings.DelayedCapture,
+            [CaptureMode.OpenWorkspace] = settings.OpenWorkspace
         };
     }
 

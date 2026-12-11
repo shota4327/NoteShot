@@ -161,6 +161,8 @@ public sealed class ToastViewModelTests
         }
 
         public bool TrySetText(string text) => true;
+
+        public bool TrySetImageFile(string filePath) => ReturnImageSuccess;
     }
 
     private sealed class FakeExternalLauncherService : IExternalLauncherService
@@ -181,5 +183,9 @@ public sealed class ToastViewModelTests
             LastOpenedFile = filePath;
             return OpenFileResult;
         }
+
+        public bool TryOpenDirectory(string directoryPath) => true;
+
+        public bool TryRevealInExplorer(string filePath) => true;
     }
 }

@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Threading;
 using NoteShot.Models;
 using NoteShot.Services;
+using NoteShot.ViewModels;
+using NoteShot.Views;
 
 namespace NoteShot;
 
@@ -14,11 +16,17 @@ public partial class App : System.Windows.Application
 {
     private SingleInstanceService? _singleInstanceService;
     private SettingsService? _settingsService;
+    private DpiCoordinateService? _dpiCoordinateService;
+    private IWorkspaceService? _workspaceService;
+    private IThumbnailLoaderService? _thumbnailLoaderService;
+    private IClipboardService? _clipboardService;
+    private IExternalLauncherService? _externalLauncherService;
     private INotificationService? _notificationService;
     private CaptureCoordinator? _captureCoordinator;
+    private WorkspaceViewModel? _workspaceViewModel;
     private TrayIconService? _trayIconService;
     private HotkeyService? _hotkeyService;
-    private MainWindow? _mainWindow;
+    private WorkspaceWindow? _workspaceWindow;
 
     /// <summary>
     /// 現在読み込まれているアプリケーション設定を取得します。
@@ -76,11 +84,26 @@ public partial class App : System.Windows.Application
         if (_trayIconService is not null)
         {
             _trayIconService.CaptureRegionRequested -= OnCaptureRegionRequested;
+            _trayIconService.ToggleWorkspaceRequested -= OnToggleWorkspaceRequested;
             _trayIconService.ShowWindowRequested -= OnShowWindowRequested;
             _trayIconService.ExitRequested -= OnExitRequested;
             _trayIconService.Dispose();
             _trayIconService = null;
         }
+
+        if (_captureCoordinator is not null)
+        {
+            _captureCoordinator.CaptureCompleted -= OnCaptureCompleted;
+        }
+
+        if (_workspaceViewModel is not null)
+        {
+            _workspaceViewModel.CaptureRegionRequested -= OnWorkspaceCaptureRegionRequested;
+        }
+
+        _workspaceWindow?.Cleanup();
+        _thumbnailLoaderService?.Dispose();
+        _thumbnailLoaderService = null;
 
         _notificationService?.Dispose();
         _notificationService = null;
@@ -133,37 +156,66 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        var dpiCoordinateService = new DpiCoordinateService();
-        var captureService = new CaptureService(dpiCoordinateService);
+        _dpiCoordinateService = new DpiCoordinateService();
+        var captureService = new CaptureService(_dpiCoordinateService);
         var windowRegionDetector = new WindowRegionDetector();
         var regionSelectionService = new RegionSelectionService(
             captureService,
-            dpiCoordinateService,
+            _dpiCoordinateService,
             windowRegionDetector);
         var saveService = new CaptureSaveService(_settingsService);
-        var clipboardService = new ClipboardService();
+        _clipboardService = new ClipboardService();
         var qrCodeService = new QrCodeService();
-        var externalLauncherService = new ExternalLauncherService();
+        _externalLauncherService = new ExternalLauncherService();
+        _workspaceService = new WorkspaceService();
+        _thumbnailLoaderService = new ThumbnailLoaderService();
         _notificationService = new ToastNotificationService(
-            dpiCoordinateService,
-            clipboardService,
-            externalLauncherService);
+            _dpiCoordinateService,
+            _clipboardService,
+            _externalLauncherService);
         _captureCoordinator = new CaptureCoordinator(
             captureService,
             saveService,
-            clipboardService,
+            _clipboardService,
             regionSelectionService,
             qrCodeService,
-            _notificationService);
+            _notificationService,
+            _workspaceService,
+            _settingsService.ResolveSaveDirectory);
+        _captureCoordinator.CaptureCompleted += OnCaptureCompleted;
     }
 
     private void InitializeMainWindowAndTray()
     {
-        _mainWindow = new MainWindow();
-        MainWindow = _mainWindow;
+        if (_settingsService is null
+            || _dpiCoordinateService is null
+            || _workspaceService is null
+            || _thumbnailLoaderService is null
+            || _clipboardService is null
+            || _externalLauncherService is null)
+        {
+            return;
+        }
+
+        _workspaceViewModel = new WorkspaceViewModel(
+            _workspaceService,
+            _thumbnailLoaderService,
+            _clipboardService,
+            _externalLauncherService,
+            () => CurrentSettings,
+            _settingsService.ResolveSaveDirectory);
+        _workspaceViewModel.CaptureRegionRequested += OnWorkspaceCaptureRegionRequested;
+
+        _workspaceWindow = new WorkspaceWindow(
+            _workspaceViewModel,
+            _dpiCoordinateService,
+            () => CurrentSettings.WorkspaceWindowBounds,
+            SaveWorkspaceWindowBounds);
+        MainWindow = _workspaceWindow;
 
         _trayIconService = new TrayIconService();
         _trayIconService.CaptureRegionRequested += OnCaptureRegionRequested;
+        _trayIconService.ToggleWorkspaceRequested += OnToggleWorkspaceRequested;
         _trayIconService.ShowWindowRequested += OnShowWindowRequested;
         _trayIconService.ExitRequested += OnExitRequested;
     }
@@ -179,13 +231,19 @@ public partial class App : System.Windows.Application
     {
         LastTriggeredCaptureMode = e.Mode;
 
+        if (e.Mode == CaptureMode.OpenWorkspace)
+        {
+            Dispatcher.BeginInvoke(ToggleWorkspaceWindow);
+            return;
+        }
+
         if (e.Mode is CaptureMode.FullScreen or CaptureMode.ActiveWindow or CaptureMode.Region)
         {
             ExecuteCaptureSafely(e.Mode);
             return;
         }
 
-        // TODO(Issue #5+): 前回領域・遅延キャプチャを後続 Issue にてディスパッチする
+        // TODO(Issue #7+): 前回領域・遅延キャプチャを後続 Issue にてディスパッチする
         Debug.WriteLine($"Hotkey triggered: Mode={e.Mode}, Gesture={e.Gesture}, ViaHook={e.ViaLowLevelHook}");
     }
 
@@ -211,6 +269,42 @@ public partial class App : System.Windows.Application
             () => ExecuteCaptureSafely(CaptureMode.Region));
     }
 
+    private void OnWorkspaceCaptureRegionRequested(object? sender, EventArgs e)
+    {
+        // 領域選択時にワークスペース自身が映り込まないよう一時非表示にしてから凍結撮影する
+        if (_workspaceWindow?.IsVisible == true)
+        {
+            _workspaceWindow.Hide();
+        }
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () => ExecuteCaptureSafely(CaptureMode.Region));
+    }
+
+    private void OnCaptureCompleted(object? sender, CaptureResult e)
+    {
+        Dispatcher.BeginInvoke(() => _workspaceViewModel?.Refresh());
+    }
+
+    private void SaveWorkspaceWindowBounds(WorkspaceWindowBounds bounds)
+    {
+        CurrentSettings.WorkspaceWindowBounds = bounds;
+        if (_settingsService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _settingsService.Save(CurrentSettings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 書き込み不可環境でも終了・非表示処理は中断しない
+        }
+    }
+
     private void OnSingleInstanceMessageReceived(string message)
     {
         if (string.Equals(message, SingleInstanceService.ShowWindowCommand, StringComparison.OrdinalIgnoreCase))
@@ -221,7 +315,17 @@ public partial class App : System.Windows.Application
 
     private void ShowMainWindow()
     {
-        _mainWindow?.ShowAndActivate();
+        _workspaceWindow?.ShowAndActivate();
+    }
+
+    private void ToggleWorkspaceWindow()
+    {
+        _workspaceWindow?.ToggleVisibility();
+    }
+
+    private void OnToggleWorkspaceRequested(object? sender, EventArgs e)
+    {
+        ToggleWorkspaceWindow();
     }
 
     private void OnShowWindowRequested(object? sender, EventArgs e)
@@ -231,10 +335,10 @@ public partial class App : System.Windows.Application
 
     private void OnExitRequested(object? sender, EventArgs e)
     {
-        if (_mainWindow is not null)
+        if (_workspaceWindow is not null)
         {
-            _mainWindow.AllowClose = true;
-            _mainWindow.Close();
+            _workspaceWindow.AllowClose = true;
+            _workspaceWindow.Close();
         }
 
         Shutdown();

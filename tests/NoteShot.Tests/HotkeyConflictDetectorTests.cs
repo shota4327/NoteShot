@@ -23,7 +23,7 @@ public sealed class HotkeyConflictDetectorTests
                 out IReadOnlyList<HotkeyRegistrationFailure> failures,
                 out IReadOnlyList<HotkeyConflict> conflicts);
 
-        Assert.Equal(5, bindings.Count);
+        Assert.Equal(6, bindings.Count);
         Assert.Empty(failures);
         Assert.Empty(conflicts);
         Assert.Empty(HotkeyConflictDetector.DetectConflicts(bindings));
@@ -50,10 +50,11 @@ public sealed class HotkeyConflictDetectorTests
                 out IReadOnlyList<HotkeyRegistrationFailure> failures,
                 out IReadOnlyList<HotkeyConflict> conflicts);
 
-        Assert.Equal(3, bindings.Count);
+        Assert.Equal(4, bindings.Count);
         Assert.True(bindings.ContainsKey(CaptureMode.Region));
         Assert.True(bindings.ContainsKey(CaptureMode.ActiveWindow));
         Assert.True(bindings.ContainsKey(CaptureMode.LastRegion));
+        Assert.True(bindings.ContainsKey(CaptureMode.OpenWorkspace));
         Assert.False(bindings.ContainsKey(CaptureMode.FullScreen));
         Assert.False(bindings.ContainsKey(CaptureMode.DelayedCapture));
 
@@ -86,7 +87,7 @@ public sealed class HotkeyConflictDetectorTests
                 out IReadOnlyList<HotkeyRegistrationFailure> failures,
                 out IReadOnlyList<HotkeyConflict> conflicts);
 
-        Assert.Equal(2, bindings.Count);
+        Assert.Equal(3, bindings.Count);
         Assert.Single(conflicts);
         Assert.Equal(3, failures.Count);
         Assert.Contains(failures, f => f.Mode == CaptureMode.Region && f.Reason == HotkeyFailureReason.InvalidFormat);

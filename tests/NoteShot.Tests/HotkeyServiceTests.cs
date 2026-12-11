@@ -105,7 +105,7 @@ public sealed class HotkeyServiceTests
     }
 
     /// <summary>
-    /// 既定設定（低レベルフック有効）では 5 つすべての PrintScreen 系ホットキーが低レベルフックへ割り当てられることを検証します。
+    /// 既定設定（低レベルフック有効）では PrintScreen 系 5 つが低レベルフック、OpenWorkspace が Win32 に割り当てられることを検証します。
     /// </summary>
     [Fact]
     public void RegisterFromSettings_DefaultSettings_RoutesAllPrintScreenBindingsToLowLevelHook()
@@ -116,10 +116,10 @@ public sealed class HotkeyServiceTests
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(HotkeySettings.CreateDefault());
 
-        Assert.Equal(5, summary.RegisteredCount);
+        Assert.Equal(6, summary.RegisteredCount);
         Assert.False(summary.HasIssues);
         Assert.True(summary.IsHookActive);
-        Assert.Empty(registrar.RegisteredHotkeys);
+        Assert.Single(registrar.RegisteredHotkeys);
         Assert.Equal(5, hook.CurrentBindings.Count);
     }
 
@@ -139,16 +139,17 @@ public sealed class HotkeyServiceTests
             FullScreen = "Ctrl+Alt+F",
             LastRegion = "Ctrl+Alt+L",
             DelayedCapture = "Ctrl+Alt+D",
+            OpenWorkspace = "Ctrl+Alt+H",
             UseLowLevelKeyboardHook = true
         };
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(settings);
 
-        Assert.Equal(5, summary.RegisteredCount);
+        Assert.Equal(6, summary.RegisteredCount);
         Assert.False(summary.HasIssues);
         Assert.True(summary.IsHookActive);
         Assert.Equal(2, hook.CurrentBindings.Count);
-        Assert.Equal(3, registrar.RegisteredHotkeys.Count);
+        Assert.Equal(4, registrar.RegisteredHotkeys.Count);
     }
 
     /// <summary>
@@ -167,15 +168,16 @@ public sealed class HotkeyServiceTests
             FullScreen = "Ctrl+Alt+3",
             LastRegion = "Ctrl+Alt+4",
             DelayedCapture = "Ctrl+Alt+5",
+            OpenWorkspace = "Ctrl+Alt+6",
             UseLowLevelKeyboardHook = true
         };
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(settings);
 
-        Assert.Equal(5, summary.RegisteredCount);
+        Assert.Equal(6, summary.RegisteredCount);
         Assert.False(summary.IsHookActive);
         Assert.False(hook.IsInstalled);
-        Assert.Equal(5, registrar.RegisteredHotkeys.Count);
+        Assert.Equal(6, registrar.RegisteredHotkeys.Count);
     }
 
     /// <summary>
@@ -192,10 +194,10 @@ public sealed class HotkeyServiceTests
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(settings);
 
-        Assert.Equal(5, summary.RegisteredCount);
+        Assert.Equal(6, summary.RegisteredCount);
         Assert.False(summary.IsHookActive);
         Assert.False(hook.IsInstalled);
-        Assert.Equal(5, registrar.RegisteredHotkeys.Count);
+        Assert.Equal(6, registrar.RegisteredHotkeys.Count);
     }
 
     /// <summary>
@@ -217,12 +219,13 @@ public sealed class HotkeyServiceTests
             FullScreen = "Ctrl+Alt+F",
             LastRegion = "Ctrl+Alt+L",
             DelayedCapture = "Ctrl+Alt+D",
+            OpenWorkspace = "Ctrl+Alt+H",
             UseLowLevelKeyboardHook = true
         };
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(settings);
 
-        Assert.Equal(3, summary.RegisteredCount);
+        Assert.Equal(4, summary.RegisteredCount);
         Assert.False(summary.IsHookActive);
         Assert.Equal(2, summary.Failures.Count);
         Assert.Contains(
@@ -254,6 +257,7 @@ public sealed class HotkeyServiceTests
             FullScreen = "Ctrl+Alt+3",
             LastRegion = "Ctrl+Alt+4",
             DelayedCapture = "Ctrl+Alt+5",
+            OpenWorkspace = "Ctrl+Alt+6",
             UseLowLevelKeyboardHook = false
         };
         service.RegisterFromSettings(firstSettings);
@@ -261,10 +265,10 @@ public sealed class HotkeyServiceTests
 
         HotkeyRegistrationSummary secondSummary = service.RegisterFromSettings(HotkeySettings.CreateDefault());
 
-        Assert.Equal(5, firstIds.Count);
+        Assert.Equal(6, firstIds.Count);
         Assert.All(firstIds, id => Assert.Contains(id, registrar.UnregisteredHistory));
-        Assert.Empty(registrar.RegisteredHotkeys);
-        Assert.Equal(5, secondSummary.RegisteredCount);
+        Assert.Single(registrar.RegisteredHotkeys);
+        Assert.Equal(6, secondSummary.RegisteredCount);
         Assert.True(hook.IsInstalled);
     }
 

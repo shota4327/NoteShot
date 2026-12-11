@@ -131,6 +131,11 @@ public sealed class AppSettings
     public HotkeySettings Hotkeys { get; set; } = HotkeySettings.CreateDefault();
 
     /// <summary>
+    /// 記憶されたワークスペースウィンドウの位置・サイズ（未記憶時は <see langword="null"/>）を取得または設定します。
+    /// </summary>
+    public WorkspaceWindowBounds? WorkspaceWindowBounds { get; set; }
+
+    /// <summary>
     /// 既定値で初期化された <see cref="AppSettings"/> を生成します。
     /// </summary>
     /// <returns>既定設定インスタンス。</returns>
@@ -167,5 +172,10 @@ public sealed class AppSettings
 
         Hotkeys ??= HotkeySettings.CreateDefault();
         Hotkeys.Normalize();
+
+        if (WorkspaceWindowBounds is not null && !WorkspaceWindowBounds.IsValid())
+        {
+            WorkspaceWindowBounds = null;
+        }
     }
 }

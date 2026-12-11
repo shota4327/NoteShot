@@ -24,9 +24,14 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     /// <summary>
-    /// ユーザーがウィンドウ表示（アイコン左クリックまたはメニュー選択）を要求したときに発生します。
+    /// ユーザーがウィンドウ表示メニューを選択したときに発生します。
     /// </summary>
     public event EventHandler? ShowWindowRequested;
+
+    /// <summary>
+    /// ユーザーがトレイアイコンを左クリックしてワークスペースの開閉トグルを要求したときに発生します。
+    /// </summary>
+    public event EventHandler? ToggleWorkspaceRequested;
 
     /// <summary>
     /// ユーザーが領域指定キャプチャメニューを選択したときに発生します。
@@ -48,7 +53,7 @@ public sealed class TrayIconService : IDisposable
         _captureRegionMenuItem = new Forms.ToolStripMenuItem("領域を選択して撮影");
         _captureRegionMenuItem.Click += OnCaptureRegionMenuItemClick;
 
-        _showMenuItem = new Forms.ToolStripMenuItem("ウィンドウを表示");
+        _showMenuItem = new Forms.ToolStripMenuItem("ワークスペースを表示");
         _boldMenuFont = new Drawing.Font(_showMenuItem.Font, Drawing.FontStyle.Bold);
         _showMenuItem.Font = _boldMenuFont;
         _showMenuItem.Click += OnShowMenuItemClick;
@@ -129,7 +134,14 @@ public sealed class TrayIconService : IDisposable
     {
         if (e.Button == Forms.MouseButtons.Left)
         {
-            ShowWindowRequested?.Invoke(this, EventArgs.Empty);
+            if (ToggleWorkspaceRequested is not null)
+            {
+                ToggleWorkspaceRequested.Invoke(this, EventArgs.Empty);
+            }
+            else
+            {
+                ShowWindowRequested?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 

@@ -43,17 +43,33 @@ public static class CaptureFileNameBuilder
     /// <returns>安全なタイトル文字列。</returns>
     public static string SanitizeTitle(string? rawTitle, string fallback = DefaultTitleFallback)
     {
+        return SanitizeWithMaxLength(rawTitle, fallback, MaxTitleLength);
+    }
+
+    /// <summary>
+    /// ワークスペース上のリネーム等に向けて、拡張子を除いたファイル名を安全にサニタイズします。
+    /// </summary>
+    /// <param name="rawFileName">元のベースファイル名。</param>
+    /// <param name="fallback">空になった場合のフォールバック文字列。</param>
+    /// <returns>安全なベースファイル名。</returns>
+    public static string SanitizeFileName(string? rawFileName, string fallback = DefaultTitleFallback)
+    {
+        return SanitizeWithMaxLength(rawFileName, fallback, MaxBaseFileNameLength);
+    }
+
+    private static string SanitizeWithMaxLength(string? rawValue, string fallback, int maxLength)
+    {
         string safeFallback = string.IsNullOrWhiteSpace(fallback) ? DefaultTitleFallback : fallback.Trim();
-        string cleaned = CleanFileNameSegment(rawTitle);
+        string cleaned = CleanFileNameSegment(rawValue);
 
         if (string.IsNullOrEmpty(cleaned))
         {
             cleaned = safeFallback;
         }
 
-        if (cleaned.Length > MaxTitleLength)
+        if (cleaned.Length > maxLength)
         {
-            cleaned = cleaned[..MaxTitleLength].TrimEnd(' ', '.', '_');
+            cleaned = cleaned[..maxLength].TrimEnd(' ', '.', '_');
         }
 
         if (string.IsNullOrEmpty(cleaned))

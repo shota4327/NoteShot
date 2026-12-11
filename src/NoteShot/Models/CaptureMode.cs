@@ -18,5 +18,8 @@ public enum CaptureMode
     LastRegion,
 
     /// <summary>遅延キャプチャ。</summary>
-    DelayedCapture
+    DelayedCapture,
+
+    /// <summary>ワークスペース履歴ウィンドウの開閉。</summary>
+    OpenWorkspace
 }
