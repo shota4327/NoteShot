@@ -79,11 +79,44 @@ internal sealed class SafeGdiObjectHandle : SafeHandleZeroOrMinusOneIsInvalid
     }
 
     /// <summary>
+    /// 既存の GDI オブジェクトハンドルを引き受けて <see cref="SafeGdiObjectHandle"/> を初期化します。
+    /// </summary>
+    /// <param name="existingHandle">解放対象となる GDI オブジェクトハンドル。</param>
+    internal SafeGdiObjectHandle(nint existingHandle)
+        : base(ownsHandle: true)
+    {
+        SetHandle(existingHandle);
+    }
+
+    /// <summary>
     /// 保持している GDI オブジェクトを <see cref="CaptureNativeMethods.DeleteObject"/> で破棄します。
     /// </summary>
     /// <returns>破棄に成功した場合は <see langword="true"/>。</returns>
     protected override bool ReleaseHandle()
     {
         return CaptureNativeMethods.DeleteObject(handle);
+    }
+}
+
+/// <summary>
+/// 複製されたアイコンまたはカーソルハンドル（HICON/HCURSOR）を <see cref="CaptureNativeMethods.DestroyIcon"/> で安全に解放するラッパーです。
+/// </summary>
+internal sealed class SafeIconHandle : SafeHandleZeroOrMinusOneIsInvalid
+{
+    /// <summary>
+    /// <see cref="SafeIconHandle"/> クラスの新しいインスタンスを初期化します。
+    /// </summary>
+    public SafeIconHandle()
+        : base(ownsHandle: true)
+    {
+    }
+
+    /// <summary>
+    /// 保持しているアイコンまたはカーソルハンドルを <see cref="CaptureNativeMethods.DestroyIcon"/> で破棄します。
+    /// </summary>
+    /// <returns>破棄に成功した場合は <see langword="true"/>。</returns>
+    protected override bool ReleaseHandle()
+    {
+        return CaptureNativeMethods.DestroyIcon(handle);
     }
 }

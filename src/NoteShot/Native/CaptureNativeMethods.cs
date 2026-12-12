@@ -52,6 +52,21 @@ internal static class CaptureNativeMethods
     /// <summary>ツールウィンドウ拡張スタイル（WS_EX_TOOLWINDOW）。</summary>
     internal const int WsExToolWindow = 0x00000080;
 
+    /// <summary>アクティブ化抑止拡張ウィンドウスタイル（WS_EX_NOACTIVATE）。</summary>
+    internal const int WsExNoActivate = 0x08000000;
+
+    /// <summary>標準カーソル幅を取得するシステムメトリクス識別子（SM_CXCURSOR）。</summary>
+    internal const int SmCxCursor = 13;
+
+    /// <summary>標準カーソル高さを取得するシステムメトリクス識別子（SM_CYCURSOR）。</summary>
+    internal const int SmCyCursor = 14;
+
+    /// <summary>カーソルが表示状態であることを示すフラグ（CURSOR_SHOWING）。</summary>
+    internal const uint CursorShowing = 0x00000001u;
+
+    /// <summary>アイコンおよびマスクを通常描画するフラグ（DI_NORMAL）。</summary>
+    internal const uint DiNormal = 0x0003u;
+
     /// <summary>最前面ウィンドウ（HWND_TOPMOST）を表す疑似ハンドル。</summary>
     internal static readonly nint HwndTopMost = new(-1);
 
@@ -142,6 +157,48 @@ internal static class CaptureNativeMethods
     }
 
     /// <summary>
+    /// Win32 CURSORINFO 構造体を表します。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeCursorInfo
+    {
+        /// <summary>構造体のバイトサイズ。</summary>
+        public int CbSize;
+
+        /// <summary>カーソル状態フラグ。</summary>
+        public uint Flags;
+
+        /// <summary>カーソルハンドル。</summary>
+        public nint HCursor;
+
+        /// <summary>カーソル位置の物理スクリーン座標。</summary>
+        public NativePoint PtScreenPos;
+    }
+
+    /// <summary>
+    /// Win32 ICONINFO 構造体を表します。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeIconInfo
+    {
+        /// <summary>アイコンであるか（カーソルの場合は <see langword="false"/>）。</summary>
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool FIcon;
+
+        /// <summary>ホットスポットの X 座標。</summary>
+        public int XHotspot;
+
+        /// <summary>ホットスポットの Y 座標。</summary>
+        public int YHotspot;
+
+        /// <summary>モノクロマスクビットマップハンドル。</summary>
+        public nint HbmMask;
+
+        /// <summary>カラービットマップハンドル。</summary>
+        public nint HbmColor;
+    }
+
+    /// <summary>
     /// 指定されたウィンドウまたは画面全体のデバイスコンテキストを取得します。
     /// </summary>
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
@@ -218,6 +275,49 @@ internal static class CaptureNativeMethods
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetCursorPos(int x, int y);
+
+    /// <summary>
+    /// 現在のグローバルカーソル情報（表示状態・ハンドル・スクリーン座標）を取得します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetCursorInfo(ref NativeCursorInfo pci);
+
+    /// <summary>
+    /// 指定されたアイコンまたはカーソルハンドルを複製します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern SafeIconHandle CopyIcon(nint hIcon);
+
+    /// <summary>
+    /// 複製されたアイコンまたはカーソルハンドルを破棄します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DestroyIcon(nint hIcon);
+
+    /// <summary>
+    /// アイコンまたはカーソルのホットスポットとビットマップ情報を取得します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetIconInfo(SafeIconHandle hIcon, out NativeIconInfo piconinfo);
+
+    /// <summary>
+    /// 指定されたデバイスコンテキストへアイコンまたはカーソルを描画します。
+    /// </summary>
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DrawIconEx(
+        SafeMemoryDcHandle hdc,
+        int xLeft,
+        int yTop,
+        SafeIconHandle hIcon,
+        int cxWidth,
+        int cyWidth,
+        uint istepIfAniCur,
+        nint hbrFlickerFreeDraw,
+        uint diFlags);
 
     /// <summary>
     /// トップレベルウィンドウを Z オーダー順に列挙します。

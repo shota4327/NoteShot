@@ -22,6 +22,9 @@ public partial class App : System.Windows.Application
     private IClipboardService? _clipboardService;
     private IExternalLauncherService? _externalLauncherService;
     private INotificationService? _notificationService;
+    private LastCaptureRegionStore? _lastCaptureRegionStore;
+    private IShutterSoundService? _shutterSoundService;
+    private IDelayedCaptureService? _delayedCaptureService;
     private CaptureCoordinator? _captureCoordinator;
     private WorkspaceViewModel? _workspaceViewModel;
     private TrayIconService? _trayIconService;
@@ -84,6 +87,8 @@ public partial class App : System.Windows.Application
         if (_trayIconService is not null)
         {
             _trayIconService.CaptureRegionRequested -= OnCaptureRegionRequested;
+            _trayIconService.CaptureLastRegionRequested -= OnCaptureLastRegionRequested;
+            _trayIconService.CaptureDelayedRequested -= OnTrayCaptureDelayedRequested;
             _trayIconService.ToggleWorkspaceRequested -= OnToggleWorkspaceRequested;
             _trayIconService.ShowWindowRequested -= OnShowWindowRequested;
             _trayIconService.ExitRequested -= OnExitRequested;
@@ -99,7 +104,14 @@ public partial class App : System.Windows.Application
         if (_workspaceViewModel is not null)
         {
             _workspaceViewModel.CaptureRegionRequested -= OnWorkspaceCaptureRegionRequested;
+            _workspaceViewModel.CaptureDelayedRequested -= OnWorkspaceCaptureDelayedRequested;
         }
+
+        _delayedCaptureService?.Dispose();
+        _delayedCaptureService = null;
+
+        _shutterSoundService?.Dispose();
+        _shutterSoundService = null;
 
         _workspaceWindow?.Cleanup();
         _thumbnailLoaderService?.Dispose();
@@ -173,6 +185,9 @@ public partial class App : System.Windows.Application
             _dpiCoordinateService,
             _clipboardService,
             _externalLauncherService);
+        _lastCaptureRegionStore = new LastCaptureRegionStore();
+        _shutterSoundService = new ShutterSoundService();
+        _delayedCaptureService = new DelayedCaptureService(_dpiCoordinateService);
         _captureCoordinator = new CaptureCoordinator(
             captureService,
             saveService,
@@ -181,7 +196,10 @@ public partial class App : System.Windows.Application
             qrCodeService,
             _notificationService,
             _workspaceService,
-            _settingsService.ResolveSaveDirectory);
+            _settingsService.ResolveSaveDirectory,
+            _lastCaptureRegionStore,
+            _shutterSoundService,
+            _dpiCoordinateService.GetVirtualScreenBounds);
         _captureCoordinator.CaptureCompleted += OnCaptureCompleted;
     }
 
@@ -205,6 +223,7 @@ public partial class App : System.Windows.Application
             () => CurrentSettings,
             _settingsService.ResolveSaveDirectory);
         _workspaceViewModel.CaptureRegionRequested += OnWorkspaceCaptureRegionRequested;
+        _workspaceViewModel.CaptureDelayedRequested += OnWorkspaceCaptureDelayedRequested;
 
         _workspaceWindow = new WorkspaceWindow(
             _workspaceViewModel,
@@ -215,6 +234,8 @@ public partial class App : System.Windows.Application
 
         _trayIconService = new TrayIconService();
         _trayIconService.CaptureRegionRequested += OnCaptureRegionRequested;
+        _trayIconService.CaptureLastRegionRequested += OnCaptureLastRegionRequested;
+        _trayIconService.CaptureDelayedRequested += OnTrayCaptureDelayedRequested;
         _trayIconService.ToggleWorkspaceRequested += OnToggleWorkspaceRequested;
         _trayIconService.ShowWindowRequested += OnShowWindowRequested;
         _trayIconService.ExitRequested += OnExitRequested;
@@ -237,13 +258,24 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        if (e.Mode is CaptureMode.FullScreen or CaptureMode.ActiveWindow or CaptureMode.Region)
+        if (e.Mode == CaptureMode.DelayedCapture)
         {
+            _delayedCaptureService?.StartOrCancel(
+                CurrentSettings.DelaySeconds,
+                () => ExecuteCaptureSafely(CaptureMode.Region));
+            return;
+        }
+
+        if (e.Mode is CaptureMode.FullScreen
+            or CaptureMode.ActiveWindow
+            or CaptureMode.Region
+            or CaptureMode.LastRegion)
+        {
+            _delayedCaptureService?.Cancel();
             ExecuteCaptureSafely(e.Mode);
             return;
         }
 
-        // TODO(Issue #7+): 前回領域・遅延キャプチャを後続 Issue にてディスパッチする
         Debug.WriteLine($"Hotkey triggered: Mode={e.Mode}, Gesture={e.Gesture}, ViaHook={e.ViaLowLevelHook}");
     }
 
@@ -266,7 +298,29 @@ public partial class App : System.Windows.Application
         // トレイのコンテキストメニューが閉じた直後に画面を凍結するため Background 優先度で実行する
         Dispatcher.BeginInvoke(
             DispatcherPriority.Background,
-            () => ExecuteCaptureSafely(CaptureMode.Region));
+            () =>
+            {
+                _delayedCaptureService?.Cancel();
+                ExecuteCaptureSafely(CaptureMode.Region);
+            });
+    }
+
+    private void OnCaptureLastRegionRequested(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () =>
+            {
+                _delayedCaptureService?.Cancel();
+                ExecuteCaptureSafely(CaptureMode.LastRegion);
+            });
+    }
+
+    private void OnTrayCaptureDelayedRequested(object? sender, int delaySeconds)
+    {
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () => StartDelayedCapture(delaySeconds));
     }
 
     private void OnWorkspaceCaptureRegionRequested(object? sender, EventArgs e)
@@ -279,6 +333,29 @@ public partial class App : System.Windows.Application
 
         Dispatcher.BeginInvoke(
             DispatcherPriority.Background,
+            () =>
+            {
+                _delayedCaptureService?.Cancel();
+                ExecuteCaptureSafely(CaptureMode.Region);
+            });
+    }
+
+    private void OnWorkspaceCaptureDelayedRequested(object? sender, int delaySeconds)
+    {
+        if (_workspaceWindow?.IsVisible == true)
+        {
+            _workspaceWindow.Hide();
+        }
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () => StartDelayedCapture(delaySeconds));
+    }
+
+    private void StartDelayedCapture(int delaySeconds)
+    {
+        _delayedCaptureService?.Start(
+            delaySeconds,
             () => ExecuteCaptureSafely(CaptureMode.Region));
     }
 

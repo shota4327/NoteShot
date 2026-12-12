@@ -178,11 +178,14 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     /// <summary>
-    /// 範囲外の数値や空のテンプレート・ホットキーが読み込み時に安全な範囲へ正規化されることを検証します。
+    /// 範囲外の数値や空のテンプレート・ホットキーが読み込み時に安全な範囲・許可値（遅延秒数は 3 / 5 / 10 秒）へ正規化されることを検証します。
     /// </summary>
     [Theory]
-    [InlineData(0, 1, 0, 1)]
-    [InlineData(200, 100, 99, 30)]
+    [InlineData(0, 1, 0, 3)]
+    [InlineData(200, 100, 1, 3)]
+    [InlineData(90, 90, 7, 3)]
+    [InlineData(90, 90, 30, 3)]
+    [InlineData(90, 90, 99, 3)]
     public void Load_WhenValuesAreOutOfRange_NormalizesSettings(
         int rawJpegQuality,
         int expectedJpegQuality,
@@ -223,6 +226,28 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Null(settings.WorkspaceWindowBounds);
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
+    }
+
+    /// <summary>
+    /// 遅延キャプチャの許可秒数（3 / 5 / 10 秒）が読み込み時にそのまま保持されることを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(10)]
+    public void Load_WhenDelaySecondsIsAllowedValue_PreservesValue(int allowedDelaySeconds)
+    {
+        string json = $$"""
+            {
+              "DelaySeconds": {{allowedDelaySeconds}}
+            }
+            """;
+        File.WriteAllText(_settingsFilePath, json, Encoding.UTF8);
+        var service = new SettingsService(_settingsFilePath);
+
+        AppSettings settings = service.Load();
+
+        Assert.Equal(allowedDelaySeconds, settings.DelaySeconds);
     }
 
     /// <summary>

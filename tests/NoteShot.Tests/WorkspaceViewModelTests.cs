@@ -77,6 +77,28 @@ public sealed class WorkspaceViewModelTests
     }
 
     /// <summary>
+    /// 遅延キャプチャ要求コマンドが 3 / 5 / 10 秒のみを許可し、それ以外の値を既定 3 秒へ正規化して通知することを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData(3, 3)]
+    [InlineData(5, 5)]
+    [InlineData(10, 10)]
+    [InlineData(1, 3)]
+    [InlineData(7, 3)]
+    [InlineData(30, 3)]
+    public void RequestDelayedCapture_NormalizesSecondsAndRaisesEvent(int inputSeconds, int expectedSeconds)
+    {
+        var workspace = new FakeWorkspaceService([]);
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out _, out _);
+        int? receivedSeconds = null;
+        viewModel.CaptureDelayedRequested += (_, seconds) => receivedSeconds = seconds;
+
+        viewModel.RequestDelayedCapture(inputSeconds);
+
+        Assert.Equal(expectedSeconds, receivedSeconds);
+    }
+
+    /// <summary>
     /// インライン名前変更と削除コマンドでキャッシュ無効化・状態更新・ごみ箱フラグ伝搬が行われることを検証します。
     /// </summary>
     [Fact]

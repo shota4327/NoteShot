@@ -17,21 +17,26 @@ public interface ICaptureService
     /// 指定された物理ピクセル矩形の画面領域をキャプチャします。
     /// </summary>
     /// <param name="region">キャプチャ対象の物理ピクセル矩形。</param>
+    /// <param name="includeMouseCursor">撮影画像へマウスカーソルを合成する場合は <see langword="true"/>。</param>
     /// <returns>フリーズ済みの <see cref="BitmapSource"/>。</returns>
-    BitmapSource CaptureRegion(PixelRect region);
+    BitmapSource CaptureRegion(PixelRect region, bool includeMouseCursor = false);
 
     /// <summary>
     /// 指定された対象範囲で全画面キャプチャを実行します。
     /// </summary>
     /// <param name="target">全画面キャプチャ対象（全モニターまたはカーソル所在モニター）。</param>
+    /// <param name="includeMouseCursor">撮影画像へマウスカーソルを合成する場合は <see langword="true"/>。</param>
     /// <returns>キャプチャ結果。有効な画面領域が取得できない場合は <see langword="null"/>。</returns>
-    CaptureResult? CaptureFullScreen(FullScreenCaptureTarget target = FullScreenCaptureTarget.AllMonitors);
+    CaptureResult? CaptureFullScreen(
+        FullScreenCaptureTarget target = FullScreenCaptureTarget.AllMonitors,
+        bool includeMouseCursor = false);
 
     /// <summary>
     /// 最前面のアクティブウィンドウ（ドロップシャドウ除外済み）をキャプチャします。
     /// </summary>
+    /// <param name="includeMouseCursor">撮影画像へマウスカーソルを合成する場合は <see langword="true"/>。</param>
     /// <returns>キャプチャ結果。最小化中や有効領域がない場合は <see langword="null"/>。</returns>
-    CaptureResult? CaptureActiveWindow();
+    CaptureResult? CaptureActiveWindow(bool includeMouseCursor = false);
 }
 
 /// <summary>
@@ -54,7 +59,7 @@ public sealed class CaptureService : ICaptureService
     }
 
     /// <inheritdoc />
-    public BitmapSource CaptureRegion(PixelRect region)
+    public BitmapSource CaptureRegion(PixelRect region, bool includeMouseCursor = false)
     {
         if (region.IsEmpty)
         {
@@ -82,7 +87,7 @@ public sealed class CaptureService : ICaptureService
             throw new Win32Exception(Marshal.GetLastWin32Error(), "互換ビットマップの作成に失敗しました。");
         }
 
-        CopyScreenToBitmap(screenDc, memoryDc, bitmap, region);
+        CopyScreenToBitmap(screenDc, memoryDc, bitmap, region, includeMouseCursor);
 
         // HBITMAP を using スコープ内で即時解放できるよう、WPF 側へピクセルをコピーして Freeze する
         BitmapSource source = Imaging.CreateBitmapSourceFromHBitmap(
@@ -95,7 +100,9 @@ public sealed class CaptureService : ICaptureService
     }
 
     /// <inheritdoc />
-    public CaptureResult? CaptureFullScreen(FullScreenCaptureTarget target = FullScreenCaptureTarget.AllMonitors)
+    public CaptureResult? CaptureFullScreen(
+        FullScreenCaptureTarget target = FullScreenCaptureTarget.AllMonitors,
+        bool includeMouseCursor = false)
     {
         PixelRect bounds = target == FullScreenCaptureTarget.CursorMonitor
             ? _dpiCoordinateService.GetCursorMonitor()?.Bounds ?? _dpiCoordinateService.GetVirtualScreenBounds()
@@ -106,7 +113,7 @@ public sealed class CaptureService : ICaptureService
             return null;
         }
 
-        BitmapSource image = CaptureRegion(bounds);
+        BitmapSource image = CaptureRegion(bounds, includeMouseCursor);
         return new CaptureResult(
             image,
             bounds,
@@ -116,7 +123,7 @@ public sealed class CaptureService : ICaptureService
     }
 
     /// <inheritdoc />
-    public CaptureResult? CaptureActiveWindow()
+    public CaptureResult? CaptureActiveWindow(bool includeMouseCursor = false)
     {
         nint hwnd = CaptureNativeMethods.GetForegroundWindow();
         if (hwnd == nint.Zero || CaptureNativeMethods.IsIconic(hwnd))
@@ -141,7 +148,7 @@ public sealed class CaptureService : ICaptureService
         }
 
         string title = GetWindowTitle(hwnd);
-        BitmapSource image = CaptureRegion(targetBounds);
+        BitmapSource image = CaptureRegion(targetBounds, includeMouseCursor);
         return new CaptureResult(
             image,
             targetBounds,
@@ -154,7 +161,8 @@ public sealed class CaptureService : ICaptureService
         SafeWindowDcHandle screenDc,
         SafeMemoryDcHandle memoryDc,
         SafeGdiObjectHandle bitmap,
-        PixelRect region)
+        PixelRect region,
+        bool includeMouseCursor)
     {
         nint previousObject = CaptureNativeMethods.SelectObject(memoryDc, bitmap);
         if (previousObject == nint.Zero)
@@ -179,6 +187,11 @@ public sealed class CaptureService : ICaptureService
             if (!copied)
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "BitBlt による画面転送に失敗しました。");
+            }
+
+            if (includeMouseCursor)
+            {
+                CursorOverlayRenderer.DrawCursorIfVisible(memoryDc, region);
             }
         }
         finally

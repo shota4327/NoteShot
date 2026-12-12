@@ -80,6 +80,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public event EventHandler? CaptureRegionRequested;
 
     /// <summary>
+    /// ツールバー等から指定秒数（3 / 5 / 10 秒）の遅延キャプチャ実行が要求されたときに発生します。
+    /// </summary>
+    public event EventHandler<int>? CaptureDelayedRequested;
+
+    /// <summary>
     /// 保存先ディレクトリから最新の履歴を読み込み、一覧を再構築します。
     /// </summary>
     [RelayCommand]
@@ -305,6 +310,17 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public void RequestCaptureRegion()
     {
         CaptureRegionRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 指定された秒数（3 / 5 / 10 秒へ正規化）で遅延キャプチャの開始を要求します。
+    /// </summary>
+    /// <param name="delaySeconds">待機秒数。</param>
+    [RelayCommand]
+    public void RequestDelayedCapture(int delaySeconds)
+    {
+        int normalizedSeconds = AppSettings.NormalizeDelaySeconds(delaySeconds);
+        CaptureDelayedRequested?.Invoke(this, normalizedSeconds);
     }
 
     partial void OnSelectedItemChanged(WorkspaceItemViewModel? oldValue, WorkspaceItemViewModel? newValue)

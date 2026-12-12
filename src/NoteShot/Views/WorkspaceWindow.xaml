@@ -87,6 +87,40 @@
             </Setter>
         </Style>
 
+        <Style x:Key="WorkspaceSplitMainButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#FFF8FAFC" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,8,6,8" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF0369A1" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF075985" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="WorkspaceSplitDropdownButtonStyle" TargetType="Button" BasedOn="{StaticResource WorkspaceSplitMainButtonStyle}">
+            <Setter Property="Padding" Value="0" />
+        </Style>
+
         <Style x:Key="WorkspaceSquareCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource WorkspaceSquareActionButtonStyle}">
             <Setter Property="Template">
                 <Setter.Value>
@@ -410,26 +444,80 @@
                         <StackPanel Grid.Column="0"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center">
-                            <Button Command="{Binding RequestCaptureRegionCommand}"
-                                    Style="{StaticResource WorkspaceSquarePrimaryButtonStyle}"
-                                    ToolTip="領域を選択して撮影"
+                            <Border x:Name="CaptureSplitButtonContainer"
+                                    Width="112"
+                                    Height="90"
+                                    Background="#FF0284C7"
+                                    BorderBrush="#8838BDF8"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    ClipToBounds="True"
                                     Margin="0,0,12,0">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <Path Data="M4,6 H8 L10,3.5 H14 L16,6 H20 A2,2 0 0 1 22,8 V18 A2,2 0 0 1 20,20 H4 A2,2 0 0 1 2,18 V8 A2,2 0 0 1 4,6 Z M12,9.5 A3.5,3.5 0 1 0 12,16.5 A3.5,3.5 0 1 0 12,9.5 Z"
-                                          Stroke="#FFF8FAFC"
-                                          StrokeThickness="1.8"
-                                          StrokeLineJoin="Round"
-                                          Fill="Transparent"
-                                          Width="28"
-                                          Height="28"
-                                          Stretch="Uniform"
-                                          HorizontalAlignment="Center"
-                                          Margin="0,0,0,7" />
-                                    <TextBlock Text="キャプチャ"
-                                               HorizontalAlignment="Center"
-                                               TextAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1" />
+                                        <ColumnDefinition Width="26" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0"
+                                            Command="{Binding RequestCaptureRegionCommand}"
+                                            Style="{StaticResource WorkspaceSplitMainButtonStyle}"
+                                            ToolTip="領域を選択して撮影">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Path Data="M4,6 H8 L10,3.5 H14 L16,6 H20 A2,2 0 0 1 22,8 V18 A2,2 0 0 1 20,20 H4 A2,2 0 0 1 2,18 V8 A2,2 0 0 1 4,6 Z M12,9.5 A3.5,3.5 0 1 0 12,16.5 A3.5,3.5 0 1 0 12,9.5 Z"
+                                                  Stroke="#FFF8FAFC"
+                                                  StrokeThickness="1.8"
+                                                  StrokeLineJoin="Round"
+                                                  Fill="Transparent"
+                                                  Width="28"
+                                                  Height="28"
+                                                  Stretch="Uniform"
+                                                  HorizontalAlignment="Center"
+                                                  Margin="0,0,0,7" />
+                                            <TextBlock Text="キャプチャ"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Border Grid.Column="1"
+                                            Background="#55BAE6FD"
+                                            Margin="0,12" />
+
+                                    <Button x:Name="CaptureDelayDropdownButton"
+                                            Grid.Column="2"
+                                            Click="OnCaptureDelayDropdownButtonClick"
+                                            Style="{StaticResource WorkspaceSplitDropdownButtonStyle}"
+                                            ToolTip="遅延キャプチャの秒数を選択">
+                                        <Button.ContextMenu>
+                                            <ContextMenu x:Name="CaptureDelayContextMenu"
+                                                         Opened="OnCardContextMenuOpened"
+                                                         Closed="OnCardContextMenuClosed">
+                                                <MenuItem Header="3秒後にキャプチャ"
+                                                          Tag="3"
+                                                          Click="OnCaptureDelayMenuItemClick" />
+                                                <MenuItem Header="5秒後にキャプチャ"
+                                                          Tag="5"
+                                                          Click="OnCaptureDelayMenuItemClick" />
+                                                <MenuItem Header="10秒後にキャプチャ"
+                                                          Tag="10"
+                                                          Click="OnCaptureDelayMenuItemClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                        <Path Data="M0,0 L10,0 L5,6 Z"
+                                              Stroke="#FFF8FAFC"
+                                              StrokeThickness="1.5"
+                                              StrokeLineJoin="Round"
+                                              Fill="Transparent"
+                                              Width="10"
+                                              Height="7"
+                                              Stretch="Uniform"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                    </Button>
+                                </Grid>
+                            </Border>
 
                             <Button Command="{Binding OpenSaveDirectoryCommand}"
                                     Style="{StaticResource WorkspaceSquareActionButtonStyle}"

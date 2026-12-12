@@ -15,6 +15,7 @@ using WpfDataObject = System.Windows.DataObject;
 using WpfDragDrop = System.Windows.DragDrop;
 using WpfDragDropEffects = System.Windows.DragDropEffects;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+using WpfMenuItem = System.Windows.Controls.MenuItem;
 using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
 using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
 using WpfPoint = System.Windows.Point;
@@ -189,6 +190,22 @@ public partial class WorkspaceWindow : WpfWindow
     private void OnCloseButtonClick(object sender, RoutedEventArgs e)
     {
         HideAndSaveBounds();
+    }
+
+    private void OnCaptureDelayDropdownButtonClick(object sender, RoutedEventArgs e)
+    {
+        PauseAutoHideAndRestoreOpacity();
+        CaptureDelayContextMenu.PlacementTarget = CaptureDelayDropdownButton;
+        CaptureDelayContextMenu.Placement = PlacementMode.Top;
+        CaptureDelayContextMenu.IsOpen = true;
+    }
+
+    private void OnCaptureDelayMenuItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is WpfMenuItem { Tag: string rawSeconds } && int.TryParse(rawSeconds, out int seconds))
+        {
+            _viewModel.RequestDelayedCapture(seconds);
+        }
     }
 
     private void OnWindowMouseEnter(object sender, WpfMouseEventArgs e)
@@ -409,7 +426,8 @@ public partial class WorkspaceWindow : WpfWindow
                 return true;
             }
 
-            if (current is FrameworkElement { DataContext: WorkspaceItemViewModel })
+            if (current is FrameworkElement { Name: "CaptureSplitButtonContainer" }
+                or FrameworkElement { DataContext: WorkspaceItemViewModel })
             {
                 return true;
             }
