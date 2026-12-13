@@ -13,8 +13,9 @@ public interface IRegionSelectionService
     /// <summary>
     /// 領域選択オーバーレイを起動し、確定された領域のキャプチャ結果を返します。キャンセル時は <see langword="null"/> を返します。
     /// </summary>
+    /// <param name="includeMouseCursor">撮影画像へマウスカーソルを合成する場合は <see langword="true"/>。</param>
     /// <returns>確定されたキャプチャ結果。キャンセルまたは多重起動時は <see langword="null"/>。</returns>
-    CaptureResult? CaptureRegionInteractive();
+    CaptureResult? CaptureRegionInteractive(bool includeMouseCursor = false);
 }
 
 /// <summary>
@@ -42,7 +43,7 @@ public sealed class RegionSelectionService : IRegionSelectionService
     }
 
     /// <inheritdoc />
-    public CaptureResult? CaptureRegionInteractive()
+    public CaptureResult? CaptureRegionInteractive(bool includeMouseCursor = false)
     {
         if (_isSelecting)
         {
@@ -52,7 +53,7 @@ public sealed class RegionSelectionService : IRegionSelectionService
         _isSelecting = true;
         try
         {
-            return ExecuteSelectionFlow();
+            return ExecuteSelectionFlow(includeMouseCursor);
         }
         finally
         {
@@ -60,7 +61,7 @@ public sealed class RegionSelectionService : IRegionSelectionService
         }
     }
 
-    private CaptureResult? ExecuteSelectionFlow()
+    private CaptureResult? ExecuteSelectionFlow(bool includeMouseCursor)
     {
         IReadOnlyList<MonitorInfo> monitors = _dpiCoordinateService.GetMonitors();
         PixelRect virtualBounds = _dpiCoordinateService.GetVirtualScreenBounds();
@@ -76,7 +77,7 @@ public sealed class RegionSelectionService : IRegionSelectionService
 
         // オーバーレイ自身やフォーカス移動によるメニュー消失を防ぐため、表示直前に静止画とウィンドウ矩形を取得する
         DateTimeOffset capturedAt = DateTimeOffset.Now;
-        BitmapSource snapshot = _captureService.CaptureRegion(virtualBounds);
+        BitmapSource snapshot = _captureService.CaptureRegion(virtualBounds, includeMouseCursor);
         IReadOnlyList<DetectedRegion> initialRegions = _windowRegionDetector.DetectWindowRegions(virtualBounds);
 
         var viewModel = new CaptureOverlayViewModel(virtualBounds, monitors, initialRegions);

@@ -337,6 +337,148 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(@"C:\Captures", workspaceService.LastPrunedDirectory);
     }
 
+    /// <summary>
+    /// 前回撮影領域が記録されている場合に LastRegion モードで同一矩形を繰り返し再撮影できることを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_LastRegion_ReusesStoredBoundsAndRepeatsCapture()
+    {
+        var storedBounds = new PixelRect(120, 240, 640, 480);
+        var regionStore = new LastCaptureRegionStore();
+        regionStore.Update(storedBounds);
+
+        var captureService = new FakeCaptureService();
+        var saveService = new FakeSaveService(@"C:\Captures\last_region.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            lastRegionStore: regionStore,
+            virtualScreenBoundsProvider: () => new PixelRect(0, 0, 1920, 1080));
+
+        CaptureResult? first = coordinator.ExecuteCapture(CaptureMode.LastRegion, AppSettings.CreateDefault());
+        CaptureResult? second = coordinator.ExecuteCapture(CaptureMode.LastRegion, AppSettings.CreateDefault());
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(CaptureMode.LastRegion, first.Mode);
+        Assert.Equal(storedBounds, first.Bounds);
+        Assert.Equal(storedBounds, second.Bounds);
+        Assert.Equal(2, captureService.CaptureRegionCallCount);
+        Assert.Equal(storedBounds, captureService.LastCaptureRegionArgument);
+        Assert.Equal(storedBounds, coordinator.LastCapturedRegion);
+    }
+
+    /// <summary>
+    /// 前回領域が未設定または仮想画面外にある場合、LastRegion モードが領域選択モードへフォールバックすることを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_LastRegionWhenUnsetOrOffScreen_FallsBackToRegionSelection()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var fallbackBounds = new PixelRect(40, 50, 320, 180);
+        var regionStore = new LastCaptureRegionStore();
+        var captureService = new FakeCaptureService();
+        var saveService = new FakeSaveService(@"C:\Captures\fallback.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var regionService = new FakeRegionSelectionService(
+            new CaptureResult(
+                image,
+                fallbackBounds,
+                CaptureMode.Region,
+                "Region",
+                new DateTimeOffset(2026, 12, 12, 20, 0, 0, TimeSpan.FromHours(9))));
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            regionService,
+            lastRegionStore: regionStore,
+            virtualScreenBoundsProvider: () => new PixelRect(0, 0, 1920, 1080));
+
+        // 未設定時のフォールバック
+        CaptureResult? firstResult = coordinator.ExecuteCapture(CaptureMode.LastRegion, AppSettings.CreateDefault());
+
+        Assert.NotNull(firstResult);
+        Assert.Equal(1, regionService.CallCount);
+        Assert.Equal(0, captureService.CaptureRegionCallCount);
+        Assert.Equal(fallbackBounds, coordinator.LastCapturedRegion);
+
+        // 画面外領域を保持している場合のフォールバック
+        regionStore.Update(new PixelRect(3000, 3000, 400, 300));
+        CaptureResult? secondResult = coordinator.ExecuteCapture(CaptureMode.LastRegion, AppSettings.CreateDefault());
+
+        Assert.NotNull(secondResult);
+        Assert.Equal(2, regionService.CallCount);
+        Assert.Equal(0, captureService.CaptureRegionCallCount);
+    }
+
+    /// <summary>
+    /// IncludeMouseCursor 設定が各キャプチャモードのサービス呼び出しへ正しく伝搬されることを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_IncludeMouseCursor_PropagatesSettingToServices()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            FullScreenResult = new CaptureResult(image, new PixelRect(0, 0, 1920, 1080), CaptureMode.FullScreen, "FullScreen", DateTimeOffset.Now),
+            ActiveWindowResult = new CaptureResult(image, new PixelRect(10, 10, 400, 300), CaptureMode.ActiveWindow, "Window", DateTimeOffset.Now)
+        };
+        var regionService = new FakeRegionSelectionService(
+            new CaptureResult(image, new PixelRect(20, 30, 200, 150), CaptureMode.Region, "Region", DateTimeOffset.Now));
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            new FakeSaveService(@"C:\Captures\cursor.png"),
+            new FakeClipboardService(true),
+            regionService);
+
+        var enabledSettings = new AppSettings { IncludeMouseCursor = true };
+        coordinator.ExecuteCapture(CaptureMode.FullScreen, enabledSettings);
+        Assert.True(captureService.LastIncludeMouseCursor);
+
+        coordinator.ExecuteCapture(CaptureMode.ActiveWindow, enabledSettings);
+        Assert.True(captureService.LastIncludeMouseCursor);
+
+        coordinator.ExecuteCapture(CaptureMode.Region, enabledSettings);
+        Assert.True(regionService.LastIncludeMouseCursor);
+
+        var disabledSettings = new AppSettings { IncludeMouseCursor = false };
+        coordinator.ExecuteCapture(CaptureMode.LastRegion, disabledSettings);
+        Assert.False(captureService.LastIncludeMouseCursor);
+    }
+
+    /// <summary>
+    /// PlayShutterSound 設定が ON の場合のみ撮影確定時にシャッター音が再生され、OFF またはキャンセル時は再生されないことを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_PlayShutterSound_PlaysOnlyWhenEnabledAndConfirmed()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            FullScreenResult = new CaptureResult(image, new PixelRect(0, 0, 1920, 1080), CaptureMode.FullScreen, "FullScreen", DateTimeOffset.Now)
+        };
+        var regionService = new FakeRegionSelectionService(result: null);
+        var shutterService = new FakeShutterSoundService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            new FakeSaveService(@"C:\Captures\sound.png"),
+            new FakeClipboardService(true),
+            regionService,
+            shutterSoundService: shutterService);
+
+        coordinator.ExecuteCapture(CaptureMode.FullScreen, new AppSettings { PlayShutterSound = false });
+        Assert.Equal(0, shutterService.PlayCallCount);
+
+        coordinator.ExecuteCapture(CaptureMode.Region, new AppSettings { PlayShutterSound = true });
+        Assert.Equal(0, shutterService.PlayCallCount);
+
+        coordinator.ExecuteCapture(CaptureMode.FullScreen, new AppSettings { PlayShutterSound = true });
+        Assert.Equal(1, shutterService.PlayCallCount);
+    }
+
     private static BitmapSource CreateDummyBitmap()
     {
         byte[] pixels = [255, 255, 255, 255];
@@ -348,18 +490,34 @@ public sealed class CaptureCoordinatorTests
     private sealed class FakeCaptureService : ICaptureService
     {
         public FullScreenCaptureTarget? LastFullScreenTarget { get; private set; }
+        public bool LastIncludeMouseCursor { get; private set; }
+        public int CaptureRegionCallCount { get; private set; }
+        public PixelRect? LastCaptureRegionArgument { get; private set; }
         public CaptureResult? FullScreenResult { get; init; }
         public CaptureResult? ActiveWindowResult { get; init; }
 
-        public BitmapSource CaptureRegion(PixelRect region) => CreateDummyBitmap();
+        public BitmapSource CaptureRegion(PixelRect region, bool includeMouseCursor = false)
+        {
+            CaptureRegionCallCount++;
+            LastCaptureRegionArgument = region;
+            LastIncludeMouseCursor = includeMouseCursor;
+            return CreateDummyBitmap();
+        }
 
-        public CaptureResult? CaptureFullScreen(FullScreenCaptureTarget target = FullScreenCaptureTarget.AllMonitors)
+        public CaptureResult? CaptureFullScreen(
+            FullScreenCaptureTarget target = FullScreenCaptureTarget.AllMonitors,
+            bool includeMouseCursor = false)
         {
             LastFullScreenTarget = target;
+            LastIncludeMouseCursor = includeMouseCursor;
             return FullScreenResult;
         }
 
-        public CaptureResult? CaptureActiveWindow() => ActiveWindowResult;
+        public CaptureResult? CaptureActiveWindow(bool includeMouseCursor = false)
+        {
+            LastIncludeMouseCursor = includeMouseCursor;
+            return ActiveWindowResult;
+        }
     }
 
     private sealed class FakeSaveService(string outputPath) : ICaptureSaveService
@@ -447,11 +605,24 @@ public sealed class CaptureCoordinatorTests
     private sealed class FakeRegionSelectionService(CaptureResult? result) : IRegionSelectionService
     {
         public int CallCount { get; private set; }
+        public bool LastIncludeMouseCursor { get; private set; }
 
-        public CaptureResult? CaptureRegionInteractive()
+        public CaptureResult? CaptureRegionInteractive(bool includeMouseCursor = false)
         {
             CallCount++;
+            LastIncludeMouseCursor = includeMouseCursor;
             return result;
+        }
+    }
+
+    private sealed class FakeShutterSoundService : IShutterSoundService
+    {
+        public int PlayCallCount { get; private set; }
+
+        public void Play() => PlayCallCount++;
+
+        public void Dispose()
+        {
         }
     }
 }

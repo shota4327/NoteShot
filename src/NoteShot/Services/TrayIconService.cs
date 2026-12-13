@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Resources;
+using NoteShot.Models;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using WpfApplication = System.Windows.Application;
@@ -16,6 +17,9 @@ public sealed class TrayIconService : IDisposable
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ContextMenuStrip _contextMenu;
     private readonly Forms.ToolStripMenuItem _captureRegionMenuItem;
+    private readonly Forms.ToolStripMenuItem _captureLastRegionMenuItem;
+    private readonly Forms.ToolStripMenuItem _captureDelayedMenuItem;
+    private readonly List<Forms.ToolStripMenuItem> _delaySubMenuItems = [];
     private readonly Forms.ToolStripMenuItem _showMenuItem;
     private readonly Forms.ToolStripMenuItem _exitMenuItem;
     private readonly Drawing.Font _boldMenuFont;
@@ -39,6 +43,16 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? CaptureRegionRequested;
 
     /// <summary>
+    /// ユーザーが前回領域の再撮影メニューを選択したときに発生します。
+    /// </summary>
+    public event EventHandler? CaptureLastRegionRequested;
+
+    /// <summary>
+    /// ユーザーが遅延キャプチャメニューから待機秒数（3 / 5 / 10 秒）を選択したときに発生します。
+    /// </summary>
+    public event EventHandler<int>? CaptureDelayedRequested;
+
+    /// <summary>
     /// ユーザーが終了メニューを選択したときに発生します。
     /// </summary>
     public event EventHandler? ExitRequested;
@@ -53,6 +67,21 @@ public sealed class TrayIconService : IDisposable
         _captureRegionMenuItem = new Forms.ToolStripMenuItem("領域を選択して撮影");
         _captureRegionMenuItem.Click += OnCaptureRegionMenuItemClick;
 
+        _captureLastRegionMenuItem = new Forms.ToolStripMenuItem("前回と同じ領域を再撮影");
+        _captureLastRegionMenuItem.Click += OnCaptureLastRegionMenuItemClick;
+
+        _captureDelayedMenuItem = new Forms.ToolStripMenuItem("遅延キャプチャ");
+        foreach (int seconds in AppSettings.AllowedDelaySeconds)
+        {
+            var subItem = new Forms.ToolStripMenuItem($"{seconds}秒後にキャプチャ")
+            {
+                Tag = seconds
+            };
+            subItem.Click += OnCaptureDelayedSubMenuItemClick;
+            _delaySubMenuItems.Add(subItem);
+            _captureDelayedMenuItem.DropDownItems.Add(subItem);
+        }
+
         _showMenuItem = new Forms.ToolStripMenuItem("ワークスペースを表示");
         _boldMenuFont = new Drawing.Font(_showMenuItem.Font, Drawing.FontStyle.Bold);
         _showMenuItem.Font = _boldMenuFont;
@@ -63,6 +92,8 @@ public sealed class TrayIconService : IDisposable
 
         _contextMenu = new Forms.ContextMenuStrip();
         _contextMenu.Items.Add(_captureRegionMenuItem);
+        _contextMenu.Items.Add(_captureLastRegionMenuItem);
+        _contextMenu.Items.Add(_captureDelayedMenuItem);
         _contextMenu.Items.Add(new Forms.ToolStripSeparator());
         _contextMenu.Items.Add(_showMenuItem);
         _contextMenu.Items.Add(new Forms.ToolStripSeparator());
@@ -92,6 +123,11 @@ public sealed class TrayIconService : IDisposable
 
         _notifyIcon.MouseClick -= OnTrayIconMouseClick;
         _captureRegionMenuItem.Click -= OnCaptureRegionMenuItemClick;
+        _captureLastRegionMenuItem.Click -= OnCaptureLastRegionMenuItemClick;
+        foreach (Forms.ToolStripMenuItem subItem in _delaySubMenuItems)
+        {
+            subItem.Click -= OnCaptureDelayedSubMenuItemClick;
+        }
         _showMenuItem.Click -= OnShowMenuItemClick;
         _exitMenuItem.Click -= OnExitMenuItemClick;
 
@@ -148,6 +184,19 @@ public sealed class TrayIconService : IDisposable
     private void OnCaptureRegionMenuItemClick(object? sender, EventArgs e)
     {
         CaptureRegionRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnCaptureLastRegionMenuItemClick(object? sender, EventArgs e)
+    {
+        CaptureLastRegionRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnCaptureDelayedSubMenuItemClick(object? sender, EventArgs e)
+    {
+        if (sender is Forms.ToolStripMenuItem { Tag: int seconds })
+        {
+            CaptureDelayedRequested?.Invoke(this, seconds);
+        }
     }
 
     private void OnShowMenuItemClick(object? sender, EventArgs e)

@@ -36,14 +36,9 @@ public sealed class AppSettings
     public const int DefaultDelaySeconds = 3;
 
     /// <summary>
-    /// 遅延キャプチャ待機秒数の最小値。
+    /// 遅延キャプチャで許可される待機秒数（3秒・5秒・10秒の 3 択）を取得します。
     /// </summary>
-    public const int MinDelaySeconds = 1;
-
-    /// <summary>
-    /// 遅延キャプチャ待機秒数の最大値。
-    /// </summary>
-    public const int MaxDelaySeconds = 30;
+    public static readonly IReadOnlyList<int> AllowedDelaySeconds = [3, 5, 10];
 
     /// <summary>
     /// キャプチャ画像の保存先フォルダパス（相対または絶対パス）を取得または設定します。
@@ -96,7 +91,7 @@ public sealed class AppSettings
     public bool PlayShutterSound { get; set; }
 
     /// <summary>
-    /// 遅延キャプチャ時のカウントダウン秒数（1〜30）を取得または設定します。
+    /// 遅延キャプチャ時のカウントダウン秒数（3 / 5 / 10 秒）を取得または設定します。
     /// </summary>
     public int DelaySeconds { get; set; } = DefaultDelaySeconds;
 
@@ -142,6 +137,16 @@ public sealed class AppSettings
     public static AppSettings CreateDefault() => new();
 
     /// <summary>
+    /// 遅延キャプチャ秒数を許可値（3 / 5 / 10 秒）へ正規化します。許可外の値は既定値（3 秒）へフォールバックします。
+    /// </summary>
+    /// <param name="value">入力された遅延秒数。</param>
+    /// <returns>正規化された遅延秒数（3、5、または 10）。</returns>
+    public static int NormalizeDelaySeconds(int value)
+    {
+        return value is 3 or 5 or 10 ? value : DefaultDelaySeconds;
+    }
+
+    /// <summary>
     /// 範囲外の数値や不正な文字列値を安全な有効範囲・既定値へ正規化します。
     /// </summary>
     public void Normalize()
@@ -166,7 +171,7 @@ public sealed class AppSettings
             FullScreenTarget = FullScreenCaptureTarget.AllMonitors;
         }
 
-        DelaySeconds = Math.Clamp(DelaySeconds, MinDelaySeconds, MaxDelaySeconds);
+        DelaySeconds = NormalizeDelaySeconds(DelaySeconds);
         MaxHistoryCount = MaxHistoryCount is > 0 ? MaxHistoryCount : null;
         MaxHistoryDays = MaxHistoryDays is > 0 ? MaxHistoryDays : null;
 

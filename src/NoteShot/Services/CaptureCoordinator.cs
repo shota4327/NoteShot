@@ -9,6 +9,8 @@ namespace NoteShot.Services;
 /// </summary>
 public sealed class CaptureCoordinator
 {
+    private const string LastRegionTitle = "LastRegion";
+
     private readonly ICaptureService _captureService;
     private readonly ICaptureSaveService _saveService;
     private readonly IClipboardService _clipboardService;
@@ -17,6 +19,9 @@ public sealed class CaptureCoordinator
     private readonly INotificationService? _notificationService;
     private readonly IWorkspaceService? _workspaceService;
     private readonly Func<AppSettings, string>? _saveDirectoryResolver;
+    private readonly LastCaptureRegionStore _lastRegionStore;
+    private readonly IShutterSoundService? _shutterSoundService;
+    private readonly Func<PixelRect>? _virtualScreenBoundsProvider;
 
     /// <summary>
     /// <see cref="CaptureCoordinator"/> クラスの新しいインスタンスを初期化します。
@@ -29,6 +34,9 @@ public sealed class CaptureCoordinator
     /// <param name="notificationService">完了通知サービス（省略可）。</param>
     /// <param name="workspaceService">履歴自動整理用ワークスペースサービス（省略可）。</param>
     /// <param name="saveDirectoryResolver">保存先ディレクトリ解決関数（省略可）。</param>
+    /// <param name="lastRegionStore">前回撮影領域ストア（省略時は新規生成）。</param>
+    /// <param name="shutterSoundService">撮影時シャッター音再生サービス（省略可）。</param>
+    /// <param name="virtualScreenBoundsProvider">前回領域の画面境界検証用仮想スクリーン矩形取得関数（省略可）。</param>
     public CaptureCoordinator(
         ICaptureService captureService,
         ICaptureSaveService saveService,
@@ -37,7 +45,10 @@ public sealed class CaptureCoordinator
         IQrCodeService? qrCodeService = null,
         INotificationService? notificationService = null,
         IWorkspaceService? workspaceService = null,
-        Func<AppSettings, string>? saveDirectoryResolver = null)
+        Func<AppSettings, string>? saveDirectoryResolver = null,
+        LastCaptureRegionStore? lastRegionStore = null,
+        IShutterSoundService? shutterSoundService = null,
+        Func<PixelRect>? virtualScreenBoundsProvider = null)
     {
         _captureService = captureService ?? throw new ArgumentNullException(nameof(captureService));
         _saveService = saveService ?? throw new ArgumentNullException(nameof(saveService));
@@ -47,6 +58,9 @@ public sealed class CaptureCoordinator
         _notificationService = notificationService;
         _workspaceService = workspaceService;
         _saveDirectoryResolver = saveDirectoryResolver;
+        _lastRegionStore = lastRegionStore ?? new LastCaptureRegionStore();
+        _shutterSoundService = shutterSoundService;
+        _virtualScreenBoundsProvider = virtualScreenBoundsProvider;
     }
 
     /// <summary>
@@ -58,6 +72,11 @@ public sealed class CaptureCoordinator
     /// 直近で成功したキャプチャ結果を取得します。
     /// </summary>
     public CaptureResult? LastCaptureResult { get; private set; }
+
+    /// <summary>
+    /// 直近で記憶されている前回撮影領域を取得します。
+    /// </summary>
+    public PixelRect? LastCapturedRegion => _lastRegionStore.LastRegion;
 
     /// <summary>
     /// 指定されたモードで画面を撮影し、設定に従って自動保存・QRコード解析・クリップボードコピー・通知を実行します。
@@ -74,6 +93,13 @@ public sealed class CaptureCoordinator
         {
             return null;
         }
+
+        if (settings.PlayShutterSound)
+        {
+            _shutterSoundService?.Play();
+        }
+
+        _lastRegionStore.Update(captured.Bounds);
 
         string savedFilePath = _saveService.Save(
             captured.Image,
@@ -138,11 +164,32 @@ public sealed class CaptureCoordinator
     {
         return mode switch
         {
-            CaptureMode.FullScreen => _captureService.CaptureFullScreen(settings.FullScreenTarget),
-            CaptureMode.ActiveWindow => _captureService.CaptureActiveWindow(),
-            CaptureMode.Region => _regionSelectionService?.CaptureRegionInteractive(),
+            CaptureMode.FullScreen => _captureService.CaptureFullScreen(
+                settings.FullScreenTarget,
+                settings.IncludeMouseCursor),
+            CaptureMode.ActiveWindow => _captureService.CaptureActiveWindow(settings.IncludeMouseCursor),
+            CaptureMode.Region => _regionSelectionService?.CaptureRegionInteractive(settings.IncludeMouseCursor),
+            CaptureMode.LastRegion => CaptureLastRegionOrFallback(settings),
             _ => null
         };
+    }
+
+    private CaptureResult? CaptureLastRegionOrFallback(AppSettings settings)
+    {
+        PixelRect? virtualBounds = _virtualScreenBoundsProvider?.Invoke();
+        PixelRect? targetBounds = _lastRegionStore.ResolveTargetRegion(virtualBounds);
+        if (targetBounds is not { IsEmpty: false } region)
+        {
+            return _regionSelectionService?.CaptureRegionInteractive(settings.IncludeMouseCursor);
+        }
+
+        BitmapSource image = _captureService.CaptureRegion(region, settings.IncludeMouseCursor);
+        return new CaptureResult(
+            image,
+            region,
+            CaptureMode.LastRegion,
+            LastRegionTitle,
+            DateTimeOffset.Now);
     }
 
     private (bool CopiedImage, bool QrCodeCopied) CopyResultToClipboard(
