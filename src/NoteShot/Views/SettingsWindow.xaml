@@ -1,0 +1,787 @@
+<Window x:Class="NoteShot.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="clr-namespace:NoteShot.Models"
+        xmlns:vm="clr-namespace:NoteShot.ViewModels"
+        Title="NoteShot 設定"
+        Width="760"
+        Height="560"
+        MinWidth="660"
+        MinHeight="480"
+        Background="#FF0F172A"
+        Foreground="#FFF8FAFC"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/icon.png"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+
+        <Style x:Key="NavCategoryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#FFCBD5E1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF1E293B" />
+                                <Setter Property="Foreground" Value="#FFF8FAFC" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SectionCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="#FF1E293B" />
+            <Setter Property="BorderBrush" Value="#3394A3B8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+        </Style>
+
+        <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FFF8FAFC" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FFE2E8F0" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="HelpTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FF94A3B8" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="DarkTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#FF0F172A" />
+            <Setter Property="Foreground" Value="#FFF8FAFC" />
+            <Setter Property="CaretBrush" Value="#FF38BDF8" />
+            <Setter Property="SelectionBrush" Value="#FF0284C7" />
+            <Setter Property="BorderBrush" Value="#4794A3B8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="0"
+                                          VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#FF38BDF8" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HotkeyInputBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DarkTextBoxStyle}">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontFamily" Value="Consolas, Segoe UI" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="ToolTip" Value="クリックして設定したいキーの組み合わせを押してください（Esc でキャンセル）" />
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="Background" Value="#FF172554" />
+                    <Setter Property="Foreground" Value="#FF38BDF8" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="DarkCheckBoxStyle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#FFE2E8F0" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="BoxBorder"
+                                    Width="18"
+                                    Height="18"
+                                    CornerRadius="4"
+                                    Background="#FF0F172A"
+                                    BorderBrush="#64748B"
+                                    BorderThickness="1.5"
+                                    Margin="0,0,9,0"
+                                    VerticalAlignment="Center">
+                                <Path x:Name="CheckMark"
+                                      Data="M3.5,8.5 L7,12 L13.5,4.5"
+                                      Stroke="#FFF8FAFC"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="BoxBorder" Property="Background" Value="#FF0284C7" />
+                                <Setter TargetName="BoxBorder" Property="BorderBrush" Value="#FF38BDF8" />
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BoxBorder" Property="BorderBrush" Value="#FF38BDF8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#FFE2E8F0" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,3,18,3" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid Width="18" Height="18" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Ellipse x:Name="OuterCircle"
+                                         Fill="#FF0F172A"
+                                         Stroke="#64748B"
+                                         StrokeThickness="1.5" />
+                                <Ellipse x:Name="InnerDot"
+                                         Width="8"
+                                         Height="8"
+                                         Fill="#FF38BDF8"
+                                         Visibility="Collapsed" />
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="OuterCircle" Property="Stroke" Value="#FF38BDF8" />
+                                <Setter TargetName="InnerDot" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="OuterCircle" Property="Stroke" Value="#FF38BDF8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#FF1E293B" />
+            <Setter Property="Foreground" Value="#FFE2E8F0" />
+            <Setter Property="BorderBrush" Value="#4794A3B8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF334155" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#8838BDF8" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF475569" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="Background" Value="#FF0284C7" />
+            <Setter Property="Foreground" Value="#FFF8FAFC" />
+            <Setter Property="BorderBrush" Value="#FF38BDF8" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF0369A1" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF075985" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="188" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左サイドナビゲーション -->
+            <Border Grid.Column="0"
+                    Background="#FF0B1220"
+                    BorderBrush="#2294A3B8"
+                    BorderThickness="0,0,1,0"
+                    Padding="12,16">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="8,0,8,16">
+                        <Image Source="pack://application:,,,/Assets/icon.png"
+                               Width="22"
+                               Height="22"
+                               Margin="0,0,8,0"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Text="NoteShot 設定"
+                                   Foreground="#FFF8FAFC"
+                                   FontSize="14.5"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button Content="一般・起動"
+                            Command="{Binding SelectCategoryCommand}"
+                            CommandParameter="{x:Static vm:SettingsCategory.General}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavCategoryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsGeneralSelected}" Value="True">
+                                        <Setter Property="Background" Value="#FF172554" />
+                                        <Setter Property="Foreground" Value="#FFF8FAFC" />
+                                        <Setter Property="BorderBrush" Value="#FF38BDF8" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+
+                    <Button Content="保存・ファイル"
+                            Command="{Binding SelectCategoryCommand}"
+                            CommandParameter="{x:Static vm:SettingsCategory.Save}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavCategoryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSaveSelected}" Value="True">
+                                        <Setter Property="Background" Value="#FF172554" />
+                                        <Setter Property="Foreground" Value="#FFF8FAFC" />
+                                        <Setter Property="BorderBrush" Value="#FF38BDF8" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+
+                    <Button Content="キャプチャ"
+                            Command="{Binding SelectCategoryCommand}"
+                            CommandParameter="{x:Static vm:SettingsCategory.Capture}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavCategoryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCaptureSelected}" Value="True">
+                                        <Setter Property="Background" Value="#FF172554" />
+                                        <Setter Property="Foreground" Value="#FFF8FAFC" />
+                                        <Setter Property="BorderBrush" Value="#FF38BDF8" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+
+                    <Button Content="ホットキー"
+                            Command="{Binding SelectCategoryCommand}"
+                            CommandParameter="{x:Static vm:SettingsCategory.Hotkeys}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavCategoryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHotkeysSelected}" Value="True">
+                                        <Setter Property="Background" Value="#FF172554" />
+                                        <Setter Property="Foreground" Value="#FFF8FAFC" />
+                                        <Setter Property="BorderBrush" Value="#FF38BDF8" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+
+                    <Button Content="履歴管理"
+                            Command="{Binding SelectCategoryCommand}"
+                            CommandParameter="{x:Static vm:SettingsCategory.History}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavCategoryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHistorySelected}" Value="True">
+                                        <Setter Property="Background" Value="#FF172554" />
+                                        <Setter Property="Foreground" Value="#FFF8FAFC" />
+                                        <Setter Property="BorderBrush" Value="#FF38BDF8" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- 右側設定パネル -->
+            <ScrollViewer Grid.Column="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="22,18">
+                <StackPanel>
+                    <!-- 1. 一般・起動 -->
+                    <StackPanel Visibility="{Binding IsGeneralSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="起動・常駐設定" Style="{StaticResource SectionTitleStyle}" />
+                                <CheckBox Content="Windows の起動時に自動で開始する（スタートアップ登録）"
+                                          IsChecked="{Binding RunAtStartup}"
+                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                                <TextBlock Text="オンにすると現在のユーザー設定（HKCU Run）に自動起動を登録します。初期値はオフです。"
+                                           Style="{StaticResource HelpTextStyle}"
+                                           Margin="27,0,0,10" />
+
+                                <CheckBox Content="起動時にワークスペースを開かずタスクトレイへ格納して常駐する"
+                                          IsChecked="{Binding StartMinimizedToTray}"
+                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="撮影後の通知・サウンド" Style="{StaticResource SectionTitleStyle}" />
+                                <CheckBox Content="撮影完了時に画面右下へプレビュー通知を表示する"
+                                          IsChecked="{Binding ShowCompletionNotification}"
+                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                                <CheckBox Content="撮影確定時にシャッター音を鳴らす"
+                                          IsChecked="{Binding PlayShutterSound}"
+                                          Style="{StaticResource DarkCheckBoxStyle}"
+                                          Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 2. 保存・ファイル -->
+                    <StackPanel Visibility="{Binding IsSaveSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="保存先フォルダ" Style="{StaticResource SectionTitleStyle}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0"
+                                             Text="{Binding SaveDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource DarkTextBoxStyle}" />
+                                    <Button Grid.Column="2"
+                                            Content="参照..."
+                                            Command="{Binding BrowseSaveDirectoryCommand}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+                                </Grid>
+                                <TextBlock Text="{Binding ResolvedSaveDirectoryPreview, StringFormat='解決後の保存先: {0}'}"
+                                           Style="{StaticResource HelpTextStyle}"
+                                           Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="画像形式と画質" Style="{StaticResource SectionTitleStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <RadioButton Content="PNG（高画質・可逆圧縮）"
+                                                 GroupName="ImageSaveFormatGroup"
+                                                 IsChecked="{Binding IsPngSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                    <RadioButton Content="JPEG（軽量・圧縮）"
+                                                 GroupName="ImageSaveFormatGroup"
+                                                 IsChecked="{Binding IsJpegSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                </StackPanel>
+
+                                <Grid IsEnabled="{Binding IsJpegSelected}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="46" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="JPEG 品質（1〜100）" Style="{StaticResource FieldLabelStyle}" />
+                                    <Slider Grid.Column="2"
+                                            Minimum="1"
+                                            Maximum="100"
+                                            TickFrequency="5"
+                                            IsSnapToTickEnabled="False"
+                                            Value="{Binding JpegQuality}"
+                                            VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="4"
+                                               Text="{Binding JpegQuality}"
+                                               Foreground="#FF38BDF8"
+                                               FontWeight="SemiBold"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="ファイル名テンプレート" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBox Text="{Binding FileNameTemplate, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource DarkTextBoxStyle}" />
+                                <TextBlock Text="使用可能なプレースホルダー: {Date}（日付）、{Time}（時刻）、{Title}（タイトル）"
+                                           Style="{StaticResource HelpTextStyle}"
+                                           Margin="0,8,0,4" />
+                                <TextBlock Text="{Binding FileNamePreview, StringFormat='出力例: {0}'}"
+                                           Foreground="#FF38BDF8"
+                                           FontSize="12"
+                                           FontWeight="Medium" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 3. キャプチャ -->
+                    <StackPanel Visibility="{Binding IsCaptureSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="撮影動作オプション" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="全画面撮影の対象モニター" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <RadioButton Content="すべてのモニター"
+                                                 GroupName="FullScreenTargetGroup"
+                                                 IsChecked="{Binding IsAllMonitorsSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                    <RadioButton Content="マウスカーソルのあるモニターのみ"
+                                                 GroupName="FullScreenTargetGroup"
+                                                 IsChecked="{Binding IsCursorMonitorSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                </StackPanel>
+
+                                <TextBlock Text="遅延キャプチャの既定カウントダウン秒数" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <RadioButton Content="3 秒"
+                                                 GroupName="DelaySecondsGroup"
+                                                 IsChecked="{Binding IsDelay3SecondsSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                    <RadioButton Content="5 秒"
+                                                 GroupName="DelaySecondsGroup"
+                                                 IsChecked="{Binding IsDelay5SecondsSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                    <RadioButton Content="10 秒"
+                                                 GroupName="DelaySecondsGroup"
+                                                 IsChecked="{Binding IsDelay10SecondsSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                </StackPanel>
+
+                                <CheckBox Content="撮影画像にマウスカーソルを含める"
+                                          IsChecked="{Binding IncludeMouseCursor}"
+                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="QRコード読み取り・クリップボード連携" Style="{StaticResource SectionTitleStyle}" />
+                                <CheckBox Content="撮影画像内の QR コードを自動で読み取り、結果をクリップボードへコピーする"
+                                          IsChecked="{Binding EnableQrAutoRead}"
+                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                                <CheckBox Content="撮影画像をクリップボードへ自動コピーする（QR コード検出時はテキストを優先）"
+                                          IsChecked="{Binding CopyImageToClipboard}"
+                                          Style="{StaticResource DarkCheckBoxStyle}"
+                                          Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 4. ホットキー -->
+                    <StackPanel Visibility="{Binding IsHotkeysSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="グローバルホットキー" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="各入力欄をクリックして設定したいキーの組み合わせを押してください（この設定画面を開いている間は誤撮影を防止するためホットキーは一時停止します）。"
+                                           Style="{StaticResource HelpTextStyle}"
+                                           Margin="0,0,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="領域指定" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="0" Grid.Column="1" Margin="0,3"
+                                             Text="{Binding HotkeyRegion}"
+                                             Tag="{x:Static models:CaptureMode.Region}"
+                                             Style="{StaticResource HotkeyInputBoxStyle}"
+                                             PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
+                                             PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
+                                    <Button Grid.Row="0" Grid.Column="3" Content="既定" Margin="0,3"
+                                            Command="{Binding ResetHotkeyCommand}"
+                                            CommandParameter="{x:Static models:CaptureMode.Region}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="アクティブウィンドウ" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="1" Grid.Column="1" Margin="0,3"
+                                             Text="{Binding HotkeyActiveWindow}"
+                                             Tag="{x:Static models:CaptureMode.ActiveWindow}"
+                                             Style="{StaticResource HotkeyInputBoxStyle}"
+                                             PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
+                                             PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
+                                    <Button Grid.Row="1" Grid.Column="3" Content="既定" Margin="0,3"
+                                            Command="{Binding ResetHotkeyCommand}"
+                                            CommandParameter="{x:Static models:CaptureMode.ActiveWindow}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="全画面" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" Margin="0,3"
+                                             Text="{Binding HotkeyFullScreen}"
+                                             Tag="{x:Static models:CaptureMode.FullScreen}"
+                                             Style="{StaticResource HotkeyInputBoxStyle}"
+                                             PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
+                                             PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
+                                    <Button Grid.Row="2" Grid.Column="3" Content="既定" Margin="0,3"
+                                            Command="{Binding ResetHotkeyCommand}"
+                                            CommandParameter="{x:Static models:CaptureMode.FullScreen}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="前回と同じ領域" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="3" Grid.Column="1" Margin="0,3"
+                                             Text="{Binding HotkeyLastRegion}"
+                                             Tag="{x:Static models:CaptureMode.LastRegion}"
+                                             Style="{StaticResource HotkeyInputBoxStyle}"
+                                             PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
+                                             PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
+                                    <Button Grid.Row="3" Grid.Column="3" Content="既定" Margin="0,3"
+                                            Command="{Binding ResetHotkeyCommand}"
+                                            CommandParameter="{x:Static models:CaptureMode.LastRegion}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="遅延キャプチャ" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="4" Grid.Column="1" Margin="0,3"
+                                             Text="{Binding HotkeyDelayedCapture}"
+                                             Tag="{x:Static models:CaptureMode.DelayedCapture}"
+                                             Style="{StaticResource HotkeyInputBoxStyle}"
+                                             PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
+                                             PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
+                                    <Button Grid.Row="4" Grid.Column="3" Content="既定" Margin="0,3"
+                                            Command="{Binding ResetHotkeyCommand}"
+                                            CommandParameter="{x:Static models:CaptureMode.DelayedCapture}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="ワークスペース開閉" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="5" Grid.Column="1" Margin="0,3"
+                                             Text="{Binding HotkeyOpenWorkspace}"
+                                             Tag="{x:Static models:CaptureMode.OpenWorkspace}"
+                                             Style="{StaticResource HotkeyInputBoxStyle}"
+                                             PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
+                                             PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
+                                    <Button Grid.Row="5" Grid.Column="3" Content="既定" Margin="0,3"
+                                            Command="{Binding ResetHotkeyCommand}"
+                                            CommandParameter="{x:Static models:CaptureMode.OpenWorkspace}"
+                                            Style="{StaticResource SecondaryButtonStyle}" />
+                                </Grid>
+
+                                <CheckBox Content="PrintScreen 競合回避のため低レベルキーボードフックを使用する（推奨）"
+                                          IsChecked="{Binding UseLowLevelKeyboardHook}"
+                                          Style="{StaticResource DarkCheckBoxStyle}"
+                                          Margin="0,14,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 5. 履歴管理 -->
+                    <StackPanel Visibility="{Binding IsHistorySelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="ワークスペース保持上限" Style="{StaticResource SectionTitleStyle}" />
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox Grid.Column="0"
+                                              Content="最大保存件数を制限する"
+                                              IsChecked="{Binding LimitHistoryCount}"
+                                              Style="{StaticResource DarkCheckBoxStyle}" />
+                                    <TextBox Grid.Column="1"
+                                             IsEnabled="{Binding LimitHistoryCount}"
+                                             Text="{Binding MaxHistoryCountText, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource DarkTextBoxStyle}" />
+                                    <TextBlock Grid.Column="3" Text="件" Style="{StaticResource FieldLabelStyle}" />
+                                </Grid>
+
+                                <Grid Margin="0,8,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox Grid.Column="0"
+                                              Content="最大保存日数を制限する"
+                                              IsChecked="{Binding LimitHistoryDays}"
+                                              Style="{StaticResource DarkCheckBoxStyle}" />
+                                    <TextBox Grid.Column="1"
+                                             IsEnabled="{Binding LimitHistoryDays}"
+                                             Text="{Binding MaxHistoryDaysText, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource DarkTextBoxStyle}" />
+                                    <TextBlock Grid.Column="3" Text="日" Style="{StaticResource FieldLabelStyle}" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding HistoryLimitSummaryText}"
+                                           Foreground="#FF38BDF8"
+                                           FontSize="12"
+                                           Margin="0,10,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="削除時の挙動" Style="{StaticResource SectionTitleStyle}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="ごみ箱へ移動する（安全）"
+                                                 GroupName="DeleteBehaviorGroup"
+                                                 IsChecked="{Binding IsRecycleBinSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                    <RadioButton Content="完全に削除する"
+                                                 GroupName="DeleteBehaviorGroup"
+                                                 IsChecked="{Binding IsPermanentDeleteSelected}"
+                                                 Style="{StaticResource DarkRadioButtonStyle}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- 下部アクションバー -->
+        <Border Grid.Row="1"
+                Background="#FF0B1220"
+                BorderBrush="#2E94A3B8"
+                BorderThickness="0,1,0,0"
+                Padding="18,12">
+            <StackPanel>
+                <Border Background="#33EF4444"
+                        BorderBrush="#88F87171"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12,8"
+                        Margin="0,0,0,10"
+                        Visibility="{Binding HasError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding ErrorMessage}"
+                               Foreground="#FFFECACA"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Content="既定値に戻す"
+                            Command="{Binding ResetToDefaultsCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}" />
+
+                    <Button Grid.Column="2"
+                            Content="キャンセル"
+                            Command="{Binding CancelCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            MinWidth="92" />
+
+                    <Button Grid.Column="4"
+                            Content="保存"
+                            Command="{Binding SaveCommand}"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            MinWidth="96" />
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

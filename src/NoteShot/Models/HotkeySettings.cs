@@ -77,6 +77,24 @@ public sealed class HotkeySettings
     public static HotkeySettings CreateDefault() => new();
 
     /// <summary>
+    /// 現在のホットキー設定の複製を生成します。
+    /// </summary>
+    /// <returns>同じ値を保持する新しい <see cref="HotkeySettings"/> インスタンス。</returns>
+    public HotkeySettings Clone()
+    {
+        return new HotkeySettings
+        {
+            Region = Region,
+            ActiveWindow = ActiveWindow,
+            FullScreen = FullScreen,
+            LastRegion = LastRegion,
+            DelayedCapture = DelayedCapture,
+            OpenWorkspace = OpenWorkspace,
+            UseLowLevelKeyboardHook = UseLowLevelKeyboardHook
+        };
+    }
+
+    /// <summary>
     /// 空文字や未設定のホットキー文字列を既定値へ正規化します。
     /// </summary>
     public void Normalize()

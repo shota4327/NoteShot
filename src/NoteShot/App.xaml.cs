@@ -29,7 +29,10 @@ public partial class App : System.Windows.Application
     private WorkspaceViewModel? _workspaceViewModel;
     private TrayIconService? _trayIconService;
     private HotkeyService? _hotkeyService;
+    private IStartupRegistrationService? _startupRegistrationService;
     private WorkspaceWindow? _workspaceWindow;
+    private SettingsWindow? _settingsWindow;
+    private bool _hotkeysReappliedOnSettingsSave;
 
     /// <summary>
     /// 現在読み込まれているアプリケーション設定を取得します。
@@ -77,6 +80,13 @@ public partial class App : System.Windows.Application
     /// <inheritdoc />
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Closed -= OnSettingsWindowClosed;
+            _settingsWindow.Close();
+            _settingsWindow = null;
+        }
+
         if (_hotkeyService is not null)
         {
             _hotkeyService.HotkeyTriggered -= OnHotkeyTriggered;
@@ -91,6 +101,7 @@ public partial class App : System.Windows.Application
             _trayIconService.CaptureDelayedRequested -= OnTrayCaptureDelayedRequested;
             _trayIconService.ToggleWorkspaceRequested -= OnToggleWorkspaceRequested;
             _trayIconService.ShowWindowRequested -= OnShowWindowRequested;
+            _trayIconService.OpenSettingsRequested -= OnOpenSettingsRequested;
             _trayIconService.ExitRequested -= OnExitRequested;
             _trayIconService.Dispose();
             _trayIconService = null;
@@ -238,7 +249,9 @@ public partial class App : System.Windows.Application
         _trayIconService.CaptureDelayedRequested += OnTrayCaptureDelayedRequested;
         _trayIconService.ToggleWorkspaceRequested += OnToggleWorkspaceRequested;
         _trayIconService.ShowWindowRequested += OnShowWindowRequested;
+        _trayIconService.OpenSettingsRequested += OnOpenSettingsRequested;
         _trayIconService.ExitRequested += OnExitRequested;
+        _startupRegistrationService = new StartupRegistrationService();
     }
 
     private void InitializeHotkeys()
@@ -408,6 +421,151 @@ public partial class App : System.Windows.Application
     private void OnShowWindowRequested(object? sender, EventArgs e)
     {
         ShowMainWindow();
+    }
+
+    private void OnOpenSettingsRequested(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(ShowSettingsWindow);
+    }
+
+    private void ShowSettingsWindow()
+    {
+        if (_settingsWindow is not null)
+        {
+            if (_settingsWindow.WindowState == WindowState.Minimized)
+            {
+                _settingsWindow.WindowState = WindowState.Normal;
+            }
+
+            _settingsWindow.Show();
+            _settingsWindow.Activate();
+            return;
+        }
+
+        if (_settingsService is null)
+        {
+            return;
+        }
+
+        // 設定画面でキー入力中にグローバルホットキーが誤作動しないよう一時停止する
+        _hotkeyService?.UnregisterAll();
+        _hotkeysReappliedOnSettingsSave = false;
+
+        bool startupRegistered = _startupRegistrationService?.IsEnabled() ?? CurrentSettings.RunAtStartup;
+        var viewModel = new SettingsViewModel(
+            CurrentSettings,
+            startupRegistered,
+            _settingsService.ResolveSaveDirectory,
+            ApplyUpdatedSettings);
+
+        _settingsWindow = new SettingsWindow(viewModel);
+        _settingsWindow.Closed += OnSettingsWindowClosed;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    private SettingsApplyResult ApplyUpdatedSettings(AppSettings updated)
+    {
+        if (_settingsService is null)
+        {
+            return new SettingsApplyResult(false, "設定サービスが初期化されていません。");
+        }
+
+        updated.WorkspaceWindowBounds = CurrentSettings.WorkspaceWindowBounds is null
+            ? null
+            : CurrentSettings.WorkspaceWindowBounds with { };
+
+        bool previousStartupState = _startupRegistrationService?.IsEnabled() ?? CurrentSettings.RunAtStartup;
+        if (!TryApplyStartupSetting(updated.RunAtStartup, out string? startupError))
+        {
+            return new SettingsApplyResult(false, startupError);
+        }
+
+        if (!TrySaveSettingsWithRollback(updated, previousStartupState, out string? saveError))
+        {
+            return new SettingsApplyResult(false, saveError);
+        }
+
+        CurrentSettings = updated;
+
+        HotkeyRegistrationSummary? hotkeySummary = _hotkeyService?.RegisterFromSettings(updated.Hotkeys);
+        _hotkeysReappliedOnSettingsSave = true;
+
+        _workspaceViewModel?.Refresh();
+
+        string? warning = BuildHotkeyWarningMessage(hotkeySummary);
+        return new SettingsApplyResult(true, null, warning);
+    }
+
+    private bool TryApplyStartupSetting(bool enableStartup, out string? errorMessage)
+    {
+        errorMessage = null;
+        if (_startupRegistrationService is null)
+        {
+            return true;
+        }
+
+        return _startupRegistrationService.TrySetEnabled(enableStartup, out errorMessage);
+    }
+
+    private bool TrySaveSettingsWithRollback(
+        AppSettings updated,
+        bool previousStartupState,
+        out string? errorMessage)
+    {
+        errorMessage = null;
+        if (_settingsService is null)
+        {
+            errorMessage = "設定サービスが初期化されていません。";
+            return false;
+        }
+
+        try
+        {
+            _settingsService.Save(updated);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _startupRegistrationService?.TrySetEnabled(previousStartupState, out _);
+            errorMessage = $"設定ファイルの保存に失敗しました: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static string? BuildHotkeyWarningMessage(HotkeyRegistrationSummary? summary)
+    {
+        if (summary is null || !summary.HasIssues)
+        {
+            return null;
+        }
+
+        var lines = new List<string>
+        {
+            "設定は保存されましたが、一部のホットキーを登録できませんでした（他アプリと競合している可能性があります）。"
+        };
+
+        foreach (HotkeyRegistrationFailure failure in summary.Failures)
+        {
+            string modeName = SettingsValidator.GetCaptureModeDisplayName(failure.Mode);
+            lines.Add($"・{modeName} ({failure.RawExpression})");
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private void OnSettingsWindowClosed(object? sender, EventArgs e)
+    {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Closed -= OnSettingsWindowClosed;
+            _settingsWindow = null;
+        }
+
+        if (!_hotkeysReappliedOnSettingsSave)
+        {
+            _hotkeyService?.RegisterFromSettings(CurrentSettings.Hotkeys);
+        }
     }
 
     private void OnExitRequested(object? sender, EventArgs e)

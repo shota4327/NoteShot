@@ -137,6 +137,35 @@ public sealed class AppSettings
     public static AppSettings CreateDefault() => new();
 
     /// <summary>
+    /// 現在の設定値のディープコピーを生成します。
+    /// </summary>
+    /// <returns>同じ設定値を保持する新しい <see cref="AppSettings"/> インスタンス。</returns>
+    public AppSettings Clone()
+    {
+        return new AppSettings
+        {
+            SaveDirectory = SaveDirectory,
+            ImageFormat = ImageFormat,
+            JpegQuality = JpegQuality,
+            FileNameTemplate = FileNameTemplate,
+            FullScreenTarget = FullScreenTarget,
+            EnableQrAutoRead = EnableQrAutoRead,
+            CopyImageToClipboard = CopyImageToClipboard,
+            IncludeMouseCursor = IncludeMouseCursor,
+            ShowCompletionNotification = ShowCompletionNotification,
+            PlayShutterSound = PlayShutterSound,
+            DelaySeconds = DelaySeconds,
+            StartMinimizedToTray = StartMinimizedToTray,
+            RunAtStartup = RunAtStartup,
+            MaxHistoryCount = MaxHistoryCount,
+            MaxHistoryDays = MaxHistoryDays,
+            DeleteToRecycleBin = DeleteToRecycleBin,
+            Hotkeys = (Hotkeys ?? HotkeySettings.CreateDefault()).Clone(),
+            WorkspaceWindowBounds = WorkspaceWindowBounds is null ? null : WorkspaceWindowBounds with { }
+        };
+    }
+
+    /// <summary>
     /// 遅延キャプチャ秒数を許可値（3 / 5 / 10 秒）へ正規化します。許可外の値は既定値（3 秒）へフォールバックします。
     /// </summary>
     /// <param name="value">入力された遅延秒数。</param>
