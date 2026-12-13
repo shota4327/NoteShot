@@ -26,6 +26,9 @@ GitHub Issue #8 に対応し、NoteShot の各種設定を直感的にカスタ�
   - 5 カテゴリ（`一般・起動` / `保存・ファイル` / `キャプチャ` / `ホットキー` / `履歴管理`）の切り替え、リアルタイムプレビュー（`ResolvedSaveDirectoryPreview`, `FileNamePreview`, `HistoryLimitSummaryText`）、バリデーション実行、既定値リセット（`ResetToDefaultsCommand`）、個別ホットキーリセット（`ResetHotkeyCommand`）、保存・キャンセルコマンドを実装しました。
 - [SettingsWindow.xaml](file:///c:/Git/NoteShot/src/NoteShot/Views/SettingsWindow.xaml) / [SettingsWindow.xaml.cs](file:///c:/Git/NoteShot/src/NoteShot/Views/SettingsWindow.xaml.cs)（新規）:
   - ダークスレート＋シアンアクセントで統一された日本語 UI を構築し、`OpenFolderDialog` によるフォルダ参照、および `PreviewKeyDown` / `PreviewKeyUp`（`PrintScreen` の `Key.Snapshot` 捕捉、`Esc` でのフォーカス解除）を実装しました。
+  - JPEG 非選択時は品質設定シークバーおよび数値表示を操作不可かつグレーアウト（`Opacity = 0.38`）表示にするよう調整しました。
+- [WorkspaceWindow.xaml](file:///c:/Git/NoteShot/src/NoteShot/Views/WorkspaceWindow.xaml) / [WorkspaceViewModel.cs](file:///c:/Git/NoteShot/src/NoteShot/ViewModels/WorkspaceViewModel.cs) / [WorkspaceWindowBounds.cs](file:///c:/Git/NoteShot/src/NoteShot/Models/WorkspaceWindowBounds.cs):
+  - ワークスペースウィンドウ下部「閉じる」ボタンの左側に「設定」ボタン（`RequestOpenSettingsCommand`）を追加し、4 ボタンが収まるよう最小幅 `MinWidth` を `480.0` に更新しました。
 - [App.xaml.cs](file:///c:/Git/NoteShot/src/NoteShot/App.xaml.cs):
   - トレイメニューからの単一ウィンドウ起動（`ShowSettingsWindow`）、設定画面表示中のグローバルホットキー一時停止とクローズ時の復帰、スタートアップ登録同期、保存失敗時ロールバック、`settings.json` 保存後の即時反映（`CurrentSettings` 更新、ホットキー再登録＋競合警告、ワークスペース再読み込み）を実装しました。
 
@@ -50,6 +53,7 @@ GitHub Issue #8 に対応し、NoteShot の各種設定を直感的にカスタ�
 1. **ビルド検証** (`dotnet build NoteShot.sln --no-restore`):
    - 結果: 成功（警告: 0、エラー: 0）
 2. **単体テスト検証** (`dotnet test NoteShot.sln --no-restore`):
-   - 結果: 成功（合計: 273、合格: 273、失敗: 0、スキップ: 0、期間: 195 ms）
+   - 結果: 成功（合計: 273、合格: 273、失敗: 0、スキップ: 0、期間: 215 ms）
 
+※ UI 調整（スタートアップ説明文削除、JPEG 非選択時の品質スライダーグレーアウト、ワークスペース下部「設定」ボタン追加および [WorkspaceViewModelTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/WorkspaceViewModelTests.cs) でのコマンド通知検証）反映後に再ビルド・再テストを実施済みです。
 ※ レジストリ操作および UI 表示・ホットキー捕捉の単体テストはフェイク／純粋ロジック検証として自動実行済みです。実際の Windows デスクトップ上での設定画面操作、トレイメニュー起動、スタートアップレジストリ反映については手動での動作確認を推奨します。

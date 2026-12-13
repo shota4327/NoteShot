@@ -402,13 +402,11 @@
                                 <CheckBox Content="Windows の起動時に自動で開始する（スタートアップ登録）"
                                           IsChecked="{Binding RunAtStartup}"
                                           Style="{StaticResource DarkCheckBoxStyle}" />
-                                <TextBlock Text="オンにすると現在のユーザー設定（HKCU Run）に自動起動を登録します。初期値はオフです。"
-                                           Style="{StaticResource HelpTextStyle}"
-                                           Margin="27,0,0,10" />
 
                                 <CheckBox Content="起動時にワークスペースを開かずタスクトレイへ格納して常駐する"
                                           IsChecked="{Binding StartMinimizedToTray}"
-                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                                          Style="{StaticResource DarkCheckBoxStyle}"
+                                          Margin="0,8,0,0" />
                             </StackPanel>
                         </Border>
 
@@ -466,6 +464,16 @@
                                 </StackPanel>
 
                                 <Grid IsEnabled="{Binding IsJpegSelected}">
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Opacity" Value="1.0" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Opacity" Value="0.38" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="12" />
@@ -475,6 +483,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="JPEG 品質（1〜100）" Style="{StaticResource FieldLabelStyle}" />
                                     <Slider Grid.Column="2"
+                                            IsEnabled="{Binding IsJpegSelected}"
                                             Minimum="1"
                                             Maximum="100"
                                             TickFrequency="5"
@@ -483,10 +492,20 @@
                                             VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="4"
                                                Text="{Binding JpegQuality}"
-                                               Foreground="#FF38BDF8"
                                                FontWeight="SemiBold"
                                                HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" />
+                                               VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#FF38BDF8" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter Property="Foreground" Value="#FF64748B" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </Grid>
                             </StackPanel>
                         </Border>

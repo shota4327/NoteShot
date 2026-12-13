@@ -116,6 +116,7 @@ public partial class App : System.Windows.Application
         {
             _workspaceViewModel.CaptureRegionRequested -= OnWorkspaceCaptureRegionRequested;
             _workspaceViewModel.CaptureDelayedRequested -= OnWorkspaceCaptureDelayedRequested;
+            _workspaceViewModel.OpenSettingsRequested -= OnWorkspaceOpenSettingsRequested;
         }
 
         _delayedCaptureService?.Dispose();
@@ -235,6 +236,7 @@ public partial class App : System.Windows.Application
             _settingsService.ResolveSaveDirectory);
         _workspaceViewModel.CaptureRegionRequested += OnWorkspaceCaptureRegionRequested;
         _workspaceViewModel.CaptureDelayedRequested += OnWorkspaceCaptureDelayedRequested;
+        _workspaceViewModel.OpenSettingsRequested += OnWorkspaceOpenSettingsRequested;
 
         _workspaceWindow = new WorkspaceWindow(
             _workspaceViewModel,
@@ -363,6 +365,11 @@ public partial class App : System.Windows.Application
         Dispatcher.BeginInvoke(
             DispatcherPriority.Background,
             () => StartDelayedCapture(delaySeconds));
+    }
+
+    private void OnWorkspaceOpenSettingsRequested(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(ShowSettingsWindow);
     }
 
     private void StartDelayedCapture(int delaySeconds)
