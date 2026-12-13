@@ -21,6 +21,7 @@ public sealed class TrayIconService : IDisposable
     private readonly Forms.ToolStripMenuItem _captureDelayedMenuItem;
     private readonly List<Forms.ToolStripMenuItem> _delaySubMenuItems = [];
     private readonly Forms.ToolStripMenuItem _showMenuItem;
+    private readonly Forms.ToolStripMenuItem _settingsMenuItem;
     private readonly Forms.ToolStripMenuItem _exitMenuItem;
     private readonly Drawing.Font _boldMenuFont;
     private readonly Drawing.Icon _icon;
@@ -51,6 +52,11 @@ public sealed class TrayIconService : IDisposable
     /// ユーザーが遅延キャプチャメニューから待機秒数（3 / 5 / 10 秒）を選択したときに発生します。
     /// </summary>
     public event EventHandler<int>? CaptureDelayedRequested;
+
+    /// <summary>
+    /// ユーザーが設定メニューを選択したときに発生します。
+    /// </summary>
+    public event EventHandler? OpenSettingsRequested;
 
     /// <summary>
     /// ユーザーが終了メニューを選択したときに発生します。
@@ -87,6 +93,9 @@ public sealed class TrayIconService : IDisposable
         _showMenuItem.Font = _boldMenuFont;
         _showMenuItem.Click += OnShowMenuItemClick;
 
+        _settingsMenuItem = new Forms.ToolStripMenuItem("設定...");
+        _settingsMenuItem.Click += OnSettingsMenuItemClick;
+
         _exitMenuItem = new Forms.ToolStripMenuItem("終了");
         _exitMenuItem.Click += OnExitMenuItemClick;
 
@@ -96,6 +105,7 @@ public sealed class TrayIconService : IDisposable
         _contextMenu.Items.Add(_captureDelayedMenuItem);
         _contextMenu.Items.Add(new Forms.ToolStripSeparator());
         _contextMenu.Items.Add(_showMenuItem);
+        _contextMenu.Items.Add(_settingsMenuItem);
         _contextMenu.Items.Add(new Forms.ToolStripSeparator());
         _contextMenu.Items.Add(_exitMenuItem);
 
@@ -129,6 +139,7 @@ public sealed class TrayIconService : IDisposable
             subItem.Click -= OnCaptureDelayedSubMenuItemClick;
         }
         _showMenuItem.Click -= OnShowMenuItemClick;
+        _settingsMenuItem.Click -= OnSettingsMenuItemClick;
         _exitMenuItem.Click -= OnExitMenuItemClick;
 
         _notifyIcon.Visible = false;
@@ -202,6 +213,11 @@ public sealed class TrayIconService : IDisposable
     private void OnShowMenuItemClick(object? sender, EventArgs e)
     {
         ShowWindowRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnSettingsMenuItemClick(object? sender, EventArgs e)
+    {
+        OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnExitMenuItemClick(object? sender, EventArgs e)

@@ -85,6 +85,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public event EventHandler<int>? CaptureDelayedRequested;
 
     /// <summary>
+    /// ツールバー等から設定画面の表示が要求されたときに発生します。
+    /// </summary>
+    public event EventHandler? OpenSettingsRequested;
+
+    /// <summary>
     /// 保存先ディレクトリから最新の履歴を読み込み、一覧を再構築します。
     /// </summary>
     [RelayCommand]
@@ -321,6 +326,15 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     {
         int normalizedSeconds = AppSettings.NormalizeDelaySeconds(delaySeconds);
         CaptureDelayedRequested?.Invoke(this, normalizedSeconds);
+    }
+
+    /// <summary>
+    /// 設定画面の表示を要求します。
+    /// </summary>
+    [RelayCommand]
+    public void RequestOpenSettings()
+    {
+        OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnSelectedItemChanged(WorkspaceItemViewModel? oldValue, WorkspaceItemViewModel? newValue)

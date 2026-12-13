@@ -66,13 +66,17 @@ public sealed class WorkspaceViewModelTests
         viewModel.RevealInExplorer();
 
         bool captureRequested = false;
+        bool openSettingsRequested = false;
         viewModel.CaptureRegionRequested += (_, _) => captureRequested = true;
+        viewModel.OpenSettingsRequested += (_, _) => openSettingsRequested = true;
         viewModel.RequestCaptureRegion();
+        viewModel.RequestOpenSettings();
 
         Assert.Equal(item.FilePath, launcher.LastOpenedFile);
         Assert.Equal(item.FilePath, clipboard.LastCopiedImageFile);
         Assert.Equal(item.FilePath, launcher.LastRevealedFile);
         Assert.True(captureRequested);
+        Assert.True(openSettingsRequested);
         Assert.Empty(loader.InvalidatedPaths);
     }
 
