@@ -46,6 +46,30 @@ public sealed class WorkspaceAutoHidePolicyTests
     }
 
     /// <summary>
+    /// 自動クローズ設定が無効またはピン留めされている場合は、他の操作中フラグがすべて false でも一時停止判定となることを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public void ShouldPause_ReturnsTrueWhenAutoHideDisabledOrPinned(
+        bool isAutoHideEnabled,
+        bool isPinned,
+        bool expected)
+    {
+        bool paused = WorkspaceAutoHidePolicy.ShouldPause(
+            isMouseOver: false,
+            isContextMenuOpen: false,
+            isRenaming: false,
+            isDragging: false,
+            isAutoHideEnabled: isAutoHideEnabled,
+            isPinned: isPinned);
+
+        Assert.Equal(expected, paused);
+    }
+
+    /// <summary>
     /// フェード世代が一致し、表示中かつ一時停止中でない場合のみ自動クローズが完了許可されることを検証します。
     /// </summary>
     [Theory]

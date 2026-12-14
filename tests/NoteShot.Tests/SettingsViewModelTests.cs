@@ -40,6 +40,7 @@ public sealed class SettingsViewModelTests
             DelaySeconds = 5,
             MaxHistoryCount = 50,
             EnableQrAutoRead = false,
+            EnableWorkspaceAutoHide = false,
             RunAtStartup = false
         };
 
@@ -54,6 +55,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal("50", vm.MaxHistoryCountText);
         Assert.False(vm.LimitHistoryDays);
         Assert.False(vm.EnableQrAutoRead);
+        Assert.False(vm.EnableWorkspaceAutoHide);
         Assert.Equal("20261213_NoteShot.jpg", vm.FileNamePreview);
         Assert.Equal(Path.GetFullPath(@"C:\NoteShot\MyShots"), vm.ResolvedSaveDirectoryPreview);
     }
@@ -109,6 +111,7 @@ public sealed class SettingsViewModelTests
         vm.PlayShutterSound = true;
         vm.LimitHistoryCount = true;
         vm.MaxHistoryCountText = "120";
+        vm.EnableWorkspaceAutoHide = false;
         vm.UpdateHotkey(CaptureMode.Region, "Ctrl+Alt+R");
 
         vm.SaveCommand.Execute(null);
@@ -122,6 +125,7 @@ public sealed class SettingsViewModelTests
         Assert.True(appliedSettings.PlayShutterSound);
         Assert.Equal(120, appliedSettings.MaxHistoryCount);
         Assert.Null(appliedSettings.MaxHistoryDays);
+        Assert.False(appliedSettings.EnableWorkspaceAutoHide);
         Assert.Equal("Ctrl+Alt+R", appliedSettings.Hotkeys.Region);
         Assert.False(vm.HasError);
         Assert.Equal("警告テスト", vm.WarningMessage);
@@ -160,6 +164,7 @@ public sealed class SettingsViewModelTests
             DelaySeconds = 10,
             IncludeMouseCursor = true,
             EnableQrAutoRead = false,
+            EnableWorkspaceAutoHide = false,
             MaxHistoryCount = 30,
             Hotkeys = new HotkeySettings
             {
@@ -182,6 +187,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal(AppSettings.DefaultDelaySeconds, vm.DelaySeconds);
         Assert.False(vm.IncludeMouseCursor);
         Assert.True(vm.EnableQrAutoRead);
+        Assert.True(vm.EnableWorkspaceAutoHide);
         Assert.False(vm.LimitHistoryCount);
         Assert.False(vm.LimitHistoryDays);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, vm.HotkeyOpenWorkspace);
@@ -219,15 +225,18 @@ public sealed class SettingsViewModelTests
         var original = new AppSettings
         {
             SaveDirectory = "TestDir",
+            EnableWorkspaceAutoHide = false,
             WorkspaceWindowBounds = new WorkspaceWindowBounds(10, 20, 500, 450),
             Hotkeys = new HotkeySettings { Region = "Ctrl+Alt+R" }
         };
 
         AppSettings copy = original.Clone();
         copy.SaveDirectory = "Changed";
+        copy.EnableWorkspaceAutoHide = true;
         copy.Hotkeys.Region = "Shift+F1";
 
         Assert.Equal("TestDir", original.SaveDirectory);
+        Assert.False(original.EnableWorkspaceAutoHide);
         Assert.Equal("Ctrl+Alt+R", original.Hotkeys.Region);
         Assert.Equal(original.WorkspaceWindowBounds, copy.WorkspaceWindowBounds);
         Assert.NotSame(original.Hotkeys, copy.Hotkeys);

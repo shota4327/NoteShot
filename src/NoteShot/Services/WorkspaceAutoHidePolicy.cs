@@ -21,20 +21,29 @@ public static class WorkspaceAutoHidePolicy
     public static TimeSpan TotalDuration => DisplayDuration + FadeOutDuration;
 
     /// <summary>
-    /// ユーザー操作中のため自動クローズおよびフェードアウトを一時停止すべきかを判定します。
+    /// ユーザー操作中やピン留め・無効設定のため自動クローズおよびフェードアウトを一時停止すべきかを判定します。
     /// </summary>
     /// <param name="isMouseOver">マウスカーソルがウィンドウ上にあるか。</param>
     /// <param name="isContextMenuOpen">コンテキストメニューが開かれているか。</param>
     /// <param name="isRenaming">インライン名前変更の編集中であるか。</param>
     /// <param name="isDragging">ドラッグ＆ドロップや移動・リサイズ操作中であるか。</param>
+    /// <param name="isAutoHideEnabled">自動フェードクローズ設定が有効であるか。</param>
+    /// <param name="isPinned">ワークスペース上で一時ピン留めされているか。</param>
     /// <returns>一時停止すべき場合は <see langword="true"/>。</returns>
     public static bool ShouldPause(
         bool isMouseOver,
         bool isContextMenuOpen,
         bool isRenaming,
-        bool isDragging)
+        bool isDragging,
+        bool isAutoHideEnabled = true,
+        bool isPinned = false)
     {
-        return isMouseOver || isContextMenuOpen || isRenaming || isDragging;
+        return !isAutoHideEnabled
+            || isPinned
+            || isMouseOver
+            || isContextMenuOpen
+            || isRenaming
+            || isDragging;
     }
 
     /// <summary>

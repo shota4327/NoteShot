@@ -125,6 +125,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _deleteToRecycleBin = true;
 
     [ObservableProperty]
+    private bool _enableWorkspaceAutoHide = true;
+
+    [ObservableProperty]
     private string? _errorMessage;
 
     [ObservableProperty]
@@ -512,6 +515,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         LimitHistoryDays = normalized.MaxHistoryDays is > 0;
         MaxHistoryDaysText = (normalized.MaxHistoryDays ?? 30).ToString();
         DeleteToRecycleBin = normalized.DeleteToRecycleBin;
+        EnableWorkspaceAutoHide = normalized.EnableWorkspaceAutoHide;
     }
 
     private HotkeySettings BuildHotkeySettings()
@@ -548,6 +552,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             MaxHistoryCount = validation.ParsedMaxHistoryCount,
             MaxHistoryDays = validation.ParsedMaxHistoryDays,
             DeleteToRecycleBin = DeleteToRecycleBin,
+            EnableWorkspaceAutoHide = EnableWorkspaceAutoHide,
             Hotkeys = hotkeys
         };
         settings.Normalize();

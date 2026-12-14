@@ -298,6 +298,153 @@ public sealed class WorkspaceViewModelTests
         }
     }
 
+    /// <summary>
+    /// MoveSelection によりグリッド上で選択が移動し、IsSelected 状態と表示行インデックスが連動することを検証します。
+    /// </summary>
+    [Fact]
+    public void MoveSelection_UpdatesSelectedItemAndIsSelectedAcrossRows()
+    {
+        WorkspaceItem item1 = CreateItem(@"C:\Captures\20261211_200000_One.png", "One", FixedNow);
+        WorkspaceItem item2 = CreateItem(@"C:\Captures\20261211_190000_Two.png", "Two", FixedNow.AddHours(-1));
+        WorkspaceItem item3 = CreateItem(@"C:\Captures\20261210_180000_Three.png", "Three", FixedNow.AddDays(-1));
+        var workspace = new FakeWorkspaceService([item1, item2, item3]);
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out _, out _);
+
+        viewModel.Refresh();
+
+        WorkspaceItemViewModel? first = viewModel.MoveSelection(WorkspaceNavigationDirection.Right);
+        Assert.NotNull(first);
+        Assert.Equal(item1.FilePath, first.Item.FilePath);
+        Assert.True(first.IsSelected);
+        Assert.Equal(1, viewModel.FindDisplayRowIndex(first));
+
+        WorkspaceItemViewModel? second = viewModel.MoveSelection(WorkspaceNavigationDirection.Right);
+        Assert.NotNull(second);
+        Assert.Equal(item2.FilePath, second.Item.FilePath);
+        Assert.False(first.IsSelected);
+        Assert.True(second.IsSelected);
+
+        WorkspaceItemViewModel? third = viewModel.MoveSelection(WorkspaceNavigationDirection.Down);
+        Assert.NotNull(third);
+        Assert.Equal(item3.FilePath, third.Item.FilePath);
+        Assert.Equal(3, viewModel.FindDisplayRowIndex(third));
+    }
+
+    /// <summary>
+    /// CopyImage の成功時・失敗時に適切な視覚フィードバックが設定され、連続コピー時も FeedbackRaised が発火することを検証します。
+    /// </summary>
+    [Fact]
+    public void CopyImage_RaisesSuccessAndErrorFeedback()
+    {
+        WorkspaceItem item = CreateItem(@"C:\Captures\20261211_200000_Sample.png", "Sample", FixedNow);
+        var workspace = new FakeWorkspaceService([item]);
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out FakeClipboardService clipboard, out _);
+
+        viewModel.Refresh();
+        WorkspaceThumbnailRow row = Assert.IsType<WorkspaceThumbnailRow>(viewModel.DisplayRows[1]);
+        viewModel.SelectItem(row.Items[0]);
+
+        var raised = new List<WorkspaceFeedbackMessage>();
+        viewModel.FeedbackRaised += (_, msg) => raised.Add(msg);
+
+        viewModel.CopyImage();
+        Assert.True(viewModel.HasFeedback);
+        Assert.True(viewModel.IsSuccessFeedback);
+        Assert.False(viewModel.IsErrorFeedback);
+        Assert.Equal("クリップボードにコピーしました", viewModel.FeedbackMessage);
+
+        // 同一メッセージでも連続コピー時にイベントが再通知される
+        viewModel.CopyImage();
+        Assert.Equal(2, raised.Count);
+
+        clipboard.CopyImageResult = false;
+        viewModel.CopyImage();
+        Assert.True(viewModel.IsErrorFeedback);
+        Assert.Equal("クリップボードへのコピーに失敗しました。", viewModel.FeedbackMessage);
+
+        viewModel.ClearFeedback();
+        Assert.False(viewModel.HasFeedback);
+        Assert.Equal(WorkspaceFeedbackSeverity.None, viewModel.FeedbackSeverity);
+    }
+
+    /// <summary>
+    /// CommitRename 失敗時に ErrorMessage（空時はフォールバック）がエラーフィードバックとして通知され、編集文字列が復元されることを検証します。
+    /// </summary>
+    [Fact]
+    public void CommitRename_WhenFailed_ShowsErrorFeedbackAndRestoresEditingName()
+    {
+        WorkspaceItem item = CreateItem(@"C:\Captures\20261211_200000_Sample.png", "Sample", FixedNow);
+        var workspace = new FakeWorkspaceService([item]);
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out _, out _);
+
+        viewModel.Refresh();
+        WorkspaceThumbnailRow row = Assert.IsType<WorkspaceThumbnailRow>(viewModel.DisplayRows[1]);
+        WorkspaceItemViewModel itemVm = row.Items[0];
+
+        viewModel.BeginRename(itemVm);
+        itemVm.EditingName = "Duplicate";
+        workspace.NextRenameFailureMessage = "同じ名前のファイルが既に存在します。";
+
+        viewModel.CommitRename(itemVm);
+
+        Assert.False(itemVm.IsRenaming);
+        Assert.Equal(item.DisplayName, itemVm.EditingName);
+        Assert.True(viewModel.IsErrorFeedback);
+        Assert.Equal("同じ名前のファイルが既に存在します。", viewModel.FeedbackMessage);
+
+        // ErrorMessage が空の場合はフォールバック文言が表示される
+        viewModel.BeginRename(itemVm);
+        itemVm.EditingName = "Invalid";
+        workspace.NextRenameFailureMessage = string.Empty;
+
+        viewModel.CommitRename(itemVm);
+
+        Assert.True(viewModel.IsErrorFeedback);
+        Assert.Equal("ファイル名を変更できませんでした。", viewModel.FeedbackMessage);
+
+        // リネーム成功時には前回のエラーフィードバックがクリアされる
+        viewModel.BeginRename(itemVm);
+        itemVm.EditingName = "ValidName";
+        workspace.NextRenameFailureMessage = null;
+
+        viewModel.CommitRename(itemVm);
+
+        Assert.False(viewModel.HasFeedback);
+    }
+
+    /// <summary>
+    /// ピン留め切替・リセットおよび自動クローズ設定同期の挙動を検証します。
+    /// </summary>
+    [Fact]
+    public void PinAndAutoHideSync_RespectEnableSettingAndResetState()
+    {
+        var workspace = new FakeWorkspaceService([]);
+        var settings = new AppSettings { EnableWorkspaceAutoHide = true };
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out _, out _, settings);
+
+        Assert.True(viewModel.IsAutoHideEnabled);
+        Assert.False(viewModel.IsPinned);
+
+        viewModel.TogglePin();
+        Assert.True(viewModel.IsPinned);
+        Assert.True(viewModel.IsSuccessFeedback);
+
+        viewModel.ResetPin();
+        Assert.False(viewModel.IsPinned);
+
+        // 自動クローズ無効化時はピン留めも自動解除され、TogglePin は無効となる
+        viewModel.TogglePin();
+        Assert.True(viewModel.IsPinned);
+        settings.EnableWorkspaceAutoHide = false;
+        viewModel.SyncAutoHideSetting();
+
+        Assert.False(viewModel.IsAutoHideEnabled);
+        Assert.False(viewModel.IsPinned);
+
+        viewModel.TogglePin();
+        Assert.False(viewModel.IsPinned);
+    }
+
     private static WorkspaceViewModel CreateViewModel(
         FakeWorkspaceService workspace,
         out FakeThumbnailLoader loader,
@@ -346,6 +493,7 @@ public sealed class WorkspaceViewModelTests
         public int TryLoadItemCallCount { get; private set; }
         public string? LastDeletedPath { get; private set; }
         public bool LastMoveToRecycleBin { get; private set; }
+        public string? NextRenameFailureMessage { get; set; }
 
         public void AddItem(WorkspaceItem item) => _items.Add(item);
 
@@ -363,6 +511,11 @@ public sealed class WorkspaceViewModelTests
 
         public WorkspaceRenameResult RenameItem(WorkspaceItem item, string newDisplayName)
         {
+            if (NextRenameFailureMessage is not null)
+            {
+                return new WorkspaceRenameResult(false, null, NextRenameFailureMessage);
+            }
+
             string newPath = $@"C:\Captures\{newDisplayName}{item.Extension}";
             var updated = item with
             {
@@ -413,6 +566,7 @@ public sealed class WorkspaceViewModelTests
     private sealed class FakeClipboardService : IClipboardService
     {
         public string? LastCopiedImageFile { get; private set; }
+        public bool CopyImageResult { get; set; } = true;
 
         public bool TrySetImage(BitmapSource image) => true;
 
@@ -421,7 +575,7 @@ public sealed class WorkspaceViewModelTests
         public bool TrySetImageFile(string filePath)
         {
             LastCopiedImageFile = filePath;
-            return true;
+            return CopyImageResult;
         }
     }
 

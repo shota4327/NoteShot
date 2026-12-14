@@ -43,6 +43,18 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty]
     private bool _isEmpty;
 
+    [ObservableProperty]
+    private string? _feedbackMessage;
+
+    [ObservableProperty]
+    private WorkspaceFeedbackSeverity _feedbackSeverity = WorkspaceFeedbackSeverity.None;
+
+    [ObservableProperty]
+    private bool _isPinned;
+
+    [ObservableProperty]
+    private bool _isAutoHideEnabled = true;
+
     /// <summary>
     /// <see cref="WorkspaceViewModel"/> クラスの新しいインスタンスを初期化します。
     /// </summary>
@@ -69,6 +81,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         _settingsAccessor = settingsAccessor ?? throw new ArgumentNullException(nameof(settingsAccessor));
         _saveDirectoryResolver = saveDirectoryResolver ?? throw new ArgumentNullException(nameof(saveDirectoryResolver));
         _clock = clock ?? (() => DateTimeOffset.Now);
+        _isAutoHideEnabled = _settingsAccessor().EnableWorkspaceAutoHide;
     }
 
     /// <summary>
@@ -108,6 +121,34 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     /// ツールバー等から設定画面の表示が要求されたときに発生します。
     /// </summary>
     public event EventHandler? OpenSettingsRequested;
+
+    /// <summary>
+    /// コピー完了やリネーム失敗などの一時操作フィードバックが発行されたときに発生します。
+    /// </summary>
+    public event EventHandler<WorkspaceFeedbackMessage>? FeedbackRaised;
+
+    /// <summary>
+    /// 現在表示すべき操作フィードバックが存在するかを取得します。
+    /// </summary>
+    public bool HasFeedback =>
+        !string.IsNullOrWhiteSpace(FeedbackMessage) && FeedbackSeverity != WorkspaceFeedbackSeverity.None;
+
+    /// <summary>
+    /// 現在のフィードバックが成功（通常）通知であるかを取得します。
+    /// </summary>
+    public bool IsSuccessFeedback => HasFeedback && FeedbackSeverity == WorkspaceFeedbackSeverity.Success;
+
+    /// <summary>
+    /// 現在のフィードバックがエラー通知であるかを取得します。
+    /// </summary>
+    public bool IsErrorFeedback => HasFeedback && FeedbackSeverity == WorkspaceFeedbackSeverity.Error;
+
+    /// <summary>
+    /// ピン留めボタンに表示する現在のツールチップ文言を取得します。
+    /// </summary>
+    public string PinToolTipText => IsPinned
+        ? "ピン留め中: 自動クローズ一時停止中 (Ctrl+P)"
+        : "ピン留め: 自動クローズを一時停止 (Ctrl+P)";
 
     /// <summary>
     /// 履歴が古い状態であることを記録し、次回表示時に再読み込みが行われるようにします。
@@ -280,6 +321,79 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     }
 
     /// <summary>
+    /// 現在の選択位置から指定方向へ選択アイテムを移動します。
+    /// </summary>
+    /// <param name="direction">矢印キーの移動方向。</param>
+    /// <returns>移動後の選択アイテム。一覧が空の場合は <see langword="null"/>。</returns>
+    public WorkspaceItemViewModel? MoveSelection(WorkspaceNavigationDirection direction)
+    {
+        WorkspaceItemViewModel? next = WorkspaceGridNavigator.FindNextSelection(DisplayRows, SelectedItem, direction);
+        if (next is not null)
+        {
+            SelectedItem = next;
+        }
+
+        return next;
+    }
+
+    /// <summary>
+    /// 指定されたアイテムが属する <see cref="DisplayRows"/> 上の行インデックスを取得します。
+    /// </summary>
+    /// <param name="item">検索対象のアイテム。</param>
+    /// <returns>見つかった場合は 0 始まりの行インデックス。見つからない場合は -1。</returns>
+    public int FindDisplayRowIndex(WorkspaceItemViewModel? item)
+    {
+        return WorkspaceGridNavigator.FindDisplayRowIndex(DisplayRows, item);
+    }
+
+    /// <summary>
+    /// 表示中の操作フィードバックをクリアします。
+    /// </summary>
+    public void ClearFeedback()
+    {
+        FeedbackMessage = null;
+        FeedbackSeverity = WorkspaceFeedbackSeverity.None;
+    }
+
+    /// <summary>
+    /// 現在のアプリケーション設定から自動フェードクローズの有効／無効状態を同期します。
+    /// </summary>
+    public void SyncAutoHideSetting()
+    {
+        bool enabled = _settingsAccessor().EnableWorkspaceAutoHide;
+        IsAutoHideEnabled = enabled;
+        if (!enabled && IsPinned)
+        {
+            IsPinned = false;
+        }
+    }
+
+    /// <summary>
+    /// 自動フェードクローズ有効時の一時ピン留め状態を切り替えます。
+    /// </summary>
+    [RelayCommand]
+    public void TogglePin()
+    {
+        if (!IsAutoHideEnabled)
+        {
+            return;
+        }
+
+        IsPinned = !IsPinned;
+        ShowFeedback(
+            IsPinned ? "ピン留めしました（自動クローズ一時停止）" : "ピン留めを解除しました",
+            WorkspaceFeedbackSeverity.Success);
+    }
+
+    /// <summary>
+    /// ウィンドウ非表示時などに一時ピン留め状態を解除します。
+    /// </summary>
+    public void ResetPin()
+    {
+        IsPinned = false;
+    }
+
+    /// <summary>
     /// 対象アイテム（未指定時は選択中アイテム）を Windows 既定ビューアーで開きます。
     /// </summary>
     /// <param name="target">対象アイテム。</param>
@@ -308,7 +422,13 @@ public sealed partial class WorkspaceViewModel : ObservableObject
             return;
         }
 
-        _clipboardService.TrySetImageFile(item.Item.FilePath);
+        if (_clipboardService.TrySetImageFile(item.Item.FilePath))
+        {
+            ShowFeedback("クリップボードにコピーしました", WorkspaceFeedbackSeverity.Success);
+            return;
+        }
+
+        ShowFeedback("クリップボードへのコピーに失敗しました。", WorkspaceFeedbackSeverity.Error);
     }
 
     /// <summary>
@@ -351,9 +471,15 @@ public sealed partial class WorkspaceViewModel : ObservableObject
 
         if (!result.Succeeded || result.RenamedItem is null)
         {
+            item.EditingName = item.Item.DisplayName;
+            string errorMessage = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                ? "ファイル名を変更できませんでした。"
+                : result.ErrorMessage;
+            ShowFeedback(errorMessage, WorkspaceFeedbackSeverity.Error);
             return;
         }
 
+        ClearFeedback();
         _thumbnailLoader.Invalidate(oldPath);
         if (_itemViewModels.Remove(oldCacheKey, out WorkspaceItemViewModel? oldVm))
         {
@@ -514,6 +640,32 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         {
             newValue.IsSelected = true;
         }
+    }
+
+    partial void OnFeedbackMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasFeedback));
+        OnPropertyChanged(nameof(IsSuccessFeedback));
+        OnPropertyChanged(nameof(IsErrorFeedback));
+    }
+
+    partial void OnFeedbackSeverityChanged(WorkspaceFeedbackSeverity value)
+    {
+        OnPropertyChanged(nameof(HasFeedback));
+        OnPropertyChanged(nameof(IsSuccessFeedback));
+        OnPropertyChanged(nameof(IsErrorFeedback));
+    }
+
+    partial void OnIsPinnedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PinToolTipText));
+    }
+
+    private void ShowFeedback(string message, WorkspaceFeedbackSeverity severity)
+    {
+        FeedbackMessage = message;
+        FeedbackSeverity = severity;
+        FeedbackRaised?.Invoke(this, new WorkspaceFeedbackMessage(message, severity));
     }
 
     private void RebuildVisibleRows(string? preferredSelectedPath)
