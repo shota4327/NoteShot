@@ -31,6 +31,10 @@ GitHub Issue #19（`[性能改善] キャプチャ後処理の非同期化・QR�
   - `ExecuteCaptureAsync_RunsPostProcessingOnBackgroundThreadAndUpdatesSummary`: `ExecuteCaptureAsync` が保存・QR 解析・履歴整理をスレッドプールスレッド上で非同期実行し、サマリ・通知・完了イベントを正しく更新・発火することを検証。
   - `ExecuteCaptureAsync_WhenCaptureCancelled_ReturnsNullWithoutSideEffects`: キャンセル時に副作用なく `null` を返すことを検証。
 
+### 1.3 バージョンおよび変更履歴の更新
+- `Directory.Build.props`: パッチバージョンを `0.9.1` → `0.9.2`（アセンブリ／ファイルバージョン `0.9.2.0`）へ更新しました。
+- `CHANGELOG.md`: `## [0.9.2] - 2026-12-14` セクションを追加しました。
+
 ---
 
 ## 2. ビルド・テスト検証結果
