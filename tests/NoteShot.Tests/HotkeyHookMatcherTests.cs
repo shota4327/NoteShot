@@ -179,4 +179,41 @@ public sealed class HotkeyHookMatcherTests
         Assert.False(unmatchedModifiers.ShouldSwallow);
         Assert.False(unrelatedKeyUp.ShouldSwallow);
     }
+
+    /// <summary>
+    /// 監視対象キーの事前判定が初期状態・登録・更新・クリアに追従することを検証します。
+    /// </summary>
+    [Fact]
+    public void IsMonitoredVirtualKey_TracksBindingsLifecycle()
+    {
+        var matcher = new HotkeyHookMatcher();
+
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.PrintScreen));
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.A));
+
+        matcher.SetBindings(new Dictionary<CaptureMode, HotkeyGesture>
+        {
+            [CaptureMode.Region] = new(HotkeyModifiers.None, VirtualKeyCodes.PrintScreen),
+            [CaptureMode.ActiveWindow] = new(HotkeyModifiers.Alt, VirtualKeyCodes.PrintScreen)
+        });
+
+        Assert.True(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.PrintScreen));
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.A));
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.LMenu));
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.LControl));
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.LShift));
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.LWin));
+
+        matcher.SetBindings(new Dictionary<CaptureMode, HotkeyGesture>
+        {
+            [CaptureMode.FullScreen] = new(HotkeyModifiers.Control | HotkeyModifiers.Shift, VirtualKeyCodes.F1)
+        });
+
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.PrintScreen));
+        Assert.True(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.F1));
+
+        matcher.Clear();
+
+        Assert.False(matcher.IsMonitoredVirtualKey(VirtualKeyCodes.F1));
+    }
 }

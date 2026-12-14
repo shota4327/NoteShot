@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using NoteShot.Models;
 using NoteShot.Native;
 
@@ -29,6 +30,7 @@ public sealed class HotkeyHookMatcher
     private readonly object _syncLock = new();
     private readonly Dictionary<HotkeyGesture, CaptureMode> _bindings = [];
     private readonly HashSet<int> _swallowedVirtualKeys = [];
+    private volatile FrozenSet<int> _monitoredVirtualKeys = FrozenSet<int>.Empty;
 
     /// <summary>
     /// 現在フック対象として保持されているホットキーバインド件数を取得します。
@@ -45,6 +47,16 @@ public sealed class HotkeyHookMatcher
     }
 
     /// <summary>
+    /// 指定された仮想キーコードが現在のフック監視対象に含まれるかをロックフリーで高速判定します。
+    /// </summary>
+    /// <param name="virtualKey">判定対象の仮想キーコード。</param>
+    /// <returns>監視対象に登録されている仮想キーであれば <see langword="true"/>。</returns>
+    public bool IsMonitoredVirtualKey(int virtualKey)
+    {
+        return _monitoredVirtualKeys.Contains(virtualKey);
+    }
+
+    /// <summary>
     /// フック対象とするホットキーバインドを更新します。
     /// </summary>
     /// <param name="bindings">モードごとのジェスチャーマップ。</param>
@@ -57,10 +69,16 @@ public sealed class HotkeyHookMatcher
             _bindings.Clear();
             _swallowedVirtualKeys.Clear();
 
+            var monitoredKeys = new HashSet<int>();
             foreach ((CaptureMode mode, HotkeyGesture gesture) in bindings)
             {
                 _bindings[gesture] = mode;
+                monitoredKeys.Add(gesture.VirtualKey);
             }
+
+            _monitoredVirtualKeys = monitoredKeys.Count == 0
+                ? FrozenSet<int>.Empty
+                : monitoredKeys.ToFrozenSet();
         }
     }
 
@@ -73,6 +91,7 @@ public sealed class HotkeyHookMatcher
         {
             _bindings.Clear();
             _swallowedVirtualKeys.Clear();
+            _monitoredVirtualKeys = FrozenSet<int>.Empty;
         }
     }
 

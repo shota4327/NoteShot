@@ -50,6 +50,7 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
     private readonly HotkeyHookMatcher _matcher = new();
     private readonly HotkeyNativeMethods.LowLevelKeyboardProc _hookProc;
     private readonly Dispatcher? _dispatcher;
+    private readonly Func<int, short> _getAsyncKeyState;
     private volatile SafeHookHandle? _hookHandle;
     private volatile Thread? _hookThread;
     private volatile uint _hookNativeThreadId;
@@ -60,11 +61,13 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
     /// <see cref="LowLevelKeyboardHook"/> クラスの新しいインスタンスを初期化します。
     /// </summary>
     /// <param name="dispatcher">イベント発火先ディスパッチャ（省略時は現在の WPF アプリケーションディスパッチャ）。</param>
-    public LowLevelKeyboardHook(Dispatcher? dispatcher = null)
+    /// <param name="getAsyncKeyState">仮想キー状態取得デリゲート（テスト時の差し替え用、省略時は Win32 <c>GetAsyncKeyState</c>）。</param>
+    public LowLevelKeyboardHook(Dispatcher? dispatcher = null, Func<int, short>? getAsyncKeyState = null)
     {
         // コールバックデリゲートをインスタンスフィールドに保持して GC 回収を防止する
         _hookProc = HookCallback;
         _dispatcher = dispatcher ?? System.Windows.Application.Current?.Dispatcher;
+        _getAsyncKeyState = getAsyncKeyState ?? HotkeyNativeMethods.GetAsyncKeyState;
     }
 
     /// <inheritdoc />
@@ -265,24 +268,43 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
             HotkeyNativeMethods.KbdLlHookStruct hookData =
                 Marshal.PtrToStructure<HotkeyNativeMethods.KbdLlHookStruct>(lParam);
 
-            HotkeyModifiers modifiers = GetCurrentModifiers(hookData.Flags);
-            HotkeyHookMatchResult result = _matcher.ProcessKeyEvent(
-                (int)wParam,
-                (int)hookData.VkCode,
-                modifiers);
-
-            if (result is { TriggeredMode: { } mode, TriggeredGesture: { } gesture })
-            {
-                DispatchHotkeyTriggered(mode, gesture);
-            }
-
-            if (result.ShouldSwallow)
+            if (ProcessHookKeyEvent((int)wParam, (int)hookData.VkCode, hookData.Flags))
             {
                 return new nint(1);
             }
         }
 
         return HotkeyNativeMethods.CallNextHookEx(nint.Zero, nCode, wParam, lParam);
+    }
+
+    /// <summary>
+    /// フックで受信した単一キーイベントを評価し、必要時にホットキーを発火して消費可否を返します。
+    /// </summary>
+    /// <param name="message">ウィンドウメッセージ（<c>WM_KEYDOWN</c> 等）。</param>
+    /// <param name="virtualKey">イベント対象の仮想キーコード。</param>
+    /// <param name="flags"><c>KBDLLHOOKSTRUCT.Flags</c> の値。</param>
+    /// <returns>OS や他アプリへ伝播させずイベントを消費する場合は <see langword="true"/>。</returns>
+    internal bool ProcessHookKeyEvent(int message, int virtualKey, uint flags)
+    {
+        // 監視対象外の通常キー入力では修飾キー問い合わせ（最大 11 回の P/Invoke）を行わず即通過させる
+        if (!_matcher.IsMonitoredVirtualKey(virtualKey))
+        {
+            return false;
+        }
+
+        // KeyUp 判定は仮想キーコードのみで完結するため、押下メッセージ時のみ修飾キーを取得する
+        HotkeyModifiers modifiers = message is HotkeyNativeMethods.WmKeyDown or HotkeyNativeMethods.WmSysKeyDown
+            ? GetCurrentModifiers(flags)
+            : HotkeyModifiers.None;
+
+        HotkeyHookMatchResult result = _matcher.ProcessKeyEvent(message, virtualKey, modifiers);
+
+        if (result is { TriggeredMode: { } mode, TriggeredGesture: { } gesture })
+        {
+            DispatchHotkeyTriggered(mode, gesture);
+        }
+
+        return result.ShouldSwallow;
     }
 
     private void DispatchHotkeyTriggered(CaptureMode mode, HotkeyGesture gesture)
@@ -298,7 +320,7 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
         HotkeyTriggered?.Invoke(this, args);
     }
 
-    private static HotkeyModifiers GetCurrentModifiers(uint flags)
+    private HotkeyModifiers GetCurrentModifiers(uint flags)
     {
         HotkeyModifiers modifiers = HotkeyModifiers.None;
 
@@ -332,8 +354,8 @@ public sealed class LowLevelKeyboardHook : IKeyboardHook
         return modifiers;
     }
 
-    private static bool IsKeyPressed(int virtualKey)
+    private bool IsKeyPressed(int virtualKey)
     {
-        return (HotkeyNativeMethods.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+        return (_getAsyncKeyState(virtualKey) & 0x8000) != 0;
     }
 }
