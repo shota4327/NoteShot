@@ -86,6 +86,9 @@
                         <DataTrigger Binding="{Binding IsDragging}" Value="True">
                             <Setter Property="BorderBrush" Value="#FF22C55E" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding IsPanningSelection}" Value="True">
+                            <Setter Property="BorderBrush" Value="#FFF59E0B" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Border.Style>
@@ -127,7 +130,7 @@
                 Canvas.Left="{Binding LoupeLeftDip}"
                 Canvas.Top="{Binding LoupeTopDip}"
                 Width="168"
-                Height="204"
+                Height="190"
                 Background="#F0111827"
                 BorderBrush="#8894A3B8"
                 BorderThickness="1"
@@ -154,30 +157,12 @@
                         <Border BorderBrush="#FFFFFFFF" BorderThickness="1" />
                     </Border>
                 </Grid>
-                <Grid Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0"
-                            Width="14"
-                            Height="14"
-                            CornerRadius="3"
-                            BorderBrush="#88FFFFFF"
-                            BorderThickness="1"
-                            VerticalAlignment="Center"
-                            Background="{Binding CenterPixelHex}" />
-                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                        <TextBlock Text="{Binding LoupeCoordinatesText}"
-                                   Foreground="#FFF8FAFC"
-                                   FontFamily="Consolas"
-                                   FontSize="11" />
-                        <TextBlock Text="{Binding CenterPixelHex}"
-                                   Foreground="#FF94A3B8"
-                                   FontFamily="Consolas"
-                                   FontSize="10" />
-                    </StackPanel>
-                </Grid>
+                <TextBlock Text="{Binding LoupeCoordinatesText}"
+                           Margin="0,6,0,0"
+                           HorizontalAlignment="Center"
+                           Foreground="#FFF8FAFC"
+                           FontFamily="Consolas"
+                           FontSize="11" />
             </StackPanel>
         </Border>
 
@@ -192,7 +177,7 @@
                 CornerRadius="6"
                 Padding="12,6"
                 SizeChanged="OnHudElementSizeChanged">
-            <TextBlock Text="クリック: 要素を即撮影  |  ホイール / Tab: 枠切替  |  ドラッグ: 範囲指定  |  矢印: 1px微調整 (Shift: サイズ)  |  右クリック / Esc: キャンセル"
+            <TextBlock Text="クリック: 要素を即撮影  |  ホイール / Tab: 枠切替  |  ドラッグ: 範囲指定 (Space: 移動)  |  矢印: 1px微調整 (Shift: サイズ)  |  右クリック / Esc: キャンセル"
                        Foreground="#FFE2E8F0"
                        FontSize="11" />
         </Border>

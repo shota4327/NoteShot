@@ -23,9 +23,11 @@ public partial class CaptureOverlayWindow : Window
     private readonly CaptureOverlayViewModel _viewModel;
     private readonly MagnifierImageBuilder _magnifierBuilder;
     private readonly IWindowRegionDetector _windowRegionDetector;
+    private readonly OverlayPointerCoalescer _pointerCoalescer = new();
     private CancellationTokenSource? _uiAutomationCts;
     private bool _isApplyingBounds;
     private bool _isRightClickPending;
+    private bool _isRenderingSubscribed;
     private bool _isClosed;
 
     /// <summary>
@@ -61,6 +63,8 @@ public partial class CaptureOverlayWindow : Window
         MouseWheel += OnOverlayMouseWheel;
         ContextMenuOpening += OnOverlayContextMenuOpening;
         KeyDown += OnOverlayKeyDown;
+        KeyUp += OnOverlayKeyUp;
+        Deactivated += OnWindowDeactivated;
     }
 
     /// <inheritdoc />
@@ -101,6 +105,7 @@ public partial class CaptureOverlayWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        ClearPendingPointerMove();
         _uiAutomationCts?.Cancel();
         _uiAutomationCts?.Dispose();
         _uiAutomationCts = null;
@@ -123,6 +128,8 @@ public partial class CaptureOverlayWindow : Window
         MouseWheel -= OnOverlayMouseWheel;
         ContextMenuOpening -= OnOverlayContextMenuOpening;
         KeyDown -= OnOverlayKeyDown;
+        KeyUp -= OnOverlayKeyUp;
+        Deactivated -= OnWindowDeactivated;
     }
 
     private void OnViewModelCloseRequested(object? sender, EventArgs e)
@@ -143,14 +150,20 @@ public partial class CaptureOverlayWindow : Window
             return;
         }
 
+        ClearPendingPointerMove();
         CaptureNativeMethods.SetCursorPos(position.X, position.Y);
-        string hex = _magnifierBuilder.Update(position.X, position.Y);
-        _viewModel.UpdateCenterPixelHex(hex);
+        _magnifierBuilder.Update(position.X, position.Y);
     }
 
     private void OnOverlayMouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
     {
+        ClearPendingPointerMove();
         (int cx, int cy) = GetCurrentPhysicalCursorPosition();
+        if (cx != _viewModel.CursorPhysicalX || cy != _viewModel.CursorPhysicalY)
+        {
+            UpdatePointerAndMagnifier(cx, cy);
+        }
+
         _viewModel.BeginPointerPress(cx, cy);
         CaptureMouse();
         e.Handled = true;
@@ -159,16 +172,15 @@ public partial class CaptureOverlayWindow : Window
     private void OnOverlayMouseMove(object sender, WpfMouseEventArgs e)
     {
         (int cx, int cy) = GetCurrentPhysicalCursorPosition();
-        if (cx == _viewModel.CursorPhysicalX && cy == _viewModel.CursorPhysicalY)
+        if (_pointerCoalescer.Enqueue(cx, cy, _viewModel.CursorPhysicalX, _viewModel.CursorPhysicalY))
         {
-            return;
+            AttachRenderingHandler();
         }
-
-        UpdatePointerAndMagnifier(cx, cy);
     }
 
     private void OnOverlayMouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
     {
+        ClearPendingPointerMove();
         if (IsMouseCaptured)
         {
             ReleaseMouseCapture();
@@ -217,6 +229,7 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnOverlayMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        FlushPendingPointerMove();
         if (e.Delta > 0)
         {
             _viewModel.CycleHighlightedRegion(-1);
@@ -236,34 +249,79 @@ public partial class CaptureOverlayWindow : Window
         switch (e.Key)
         {
             case Key.Escape:
+                ClearPendingPointerMove();
                 _viewModel.Cancel();
                 e.Handled = true;
                 break;
             case Key.Enter:
-            case Key.Space:
+                FlushPendingPointerMove();
                 _viewModel.ConfirmCurrentHighlight();
                 e.Handled = true;
                 break;
+            case Key.Space:
+                HandleSpaceKeyDown(e.IsRepeat);
+                e.Handled = true;
+                break;
             case Key.Tab:
+                FlushPendingPointerMove();
                 _viewModel.CycleHighlightedRegion(isShift ? -1 : 1);
                 e.Handled = true;
                 break;
             case Key.Left:
+                FlushPendingPointerMove();
                 _viewModel.HandleArrowKey(-1, 0, isShift);
                 e.Handled = true;
                 break;
             case Key.Up:
+                FlushPendingPointerMove();
                 _viewModel.HandleArrowKey(0, -1, isShift);
                 e.Handled = true;
                 break;
             case Key.Right:
+                FlushPendingPointerMove();
                 _viewModel.HandleArrowKey(1, 0, isShift);
                 e.Handled = true;
                 break;
             case Key.Down:
+                FlushPendingPointerMove();
                 _viewModel.HandleArrowKey(0, 1, isShift);
                 e.Handled = true;
                 break;
+        }
+    }
+
+    private void OnOverlayKeyUp(object sender, WpfKeyEventArgs e)
+    {
+        if (e.Key != Key.Space)
+        {
+            return;
+        }
+
+        FlushPendingPointerMove();
+        _viewModel.EndSelectionPan();
+        e.Handled = true;
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        if (!_isClosed)
+        {
+            _viewModel.EndSelectionPan();
+        }
+    }
+
+    private void HandleSpaceKeyDown(bool isRepeat)
+    {
+        FlushPendingPointerMove();
+        if (_viewModel.IsDragging)
+        {
+            _viewModel.BeginSelectionPan();
+            return;
+        }
+
+        if (_viewModel.State == OverlayInteractionState.Hovering && !isRepeat)
+        {
+            _viewModel.ConfirmCurrentHighlight();
         }
     }
 
@@ -276,11 +334,63 @@ public partial class CaptureOverlayWindow : Window
             HintBar.ActualHeight);
     }
 
+    private void AttachRenderingHandler()
+    {
+        if (_isRenderingSubscribed || _isClosed)
+        {
+            return;
+        }
+
+        CompositionTarget.Rendering += OnCompositionTargetRendering;
+        _isRenderingSubscribed = true;
+    }
+
+    private void DetachRenderingHandler()
+    {
+        if (!_isRenderingSubscribed)
+        {
+            return;
+        }
+
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _isRenderingSubscribed = false;
+    }
+
+    private void OnCompositionTargetRendering(object? sender, EventArgs e)
+    {
+        // マウス静止時にレンダリングループを回し続けないよう即座に購読を解除する
+        DetachRenderingHandler();
+        if (_isClosed)
+        {
+            _pointerCoalescer.Clear();
+            return;
+        }
+
+        if (_pointerCoalescer.TryConsume(_viewModel.CursorPhysicalX, _viewModel.CursorPhysicalY, out int px, out int py))
+        {
+            UpdatePointerAndMagnifier(px, py);
+        }
+    }
+
+    private void FlushPendingPointerMove()
+    {
+        DetachRenderingHandler();
+        if (_pointerCoalescer.TryConsume(_viewModel.CursorPhysicalX, _viewModel.CursorPhysicalY, out int px, out int py))
+        {
+            UpdatePointerAndMagnifier(px, py);
+        }
+    }
+
+    private void ClearPendingPointerMove()
+    {
+        DetachRenderingHandler();
+        _pointerCoalescer.Clear();
+    }
+
     private void UpdatePointerAndMagnifier(int physicalX, int physicalY)
     {
         _viewModel.UpdatePointerPosition(physicalX, physicalY);
-        string hex = _magnifierBuilder.Update(_viewModel.CursorPhysicalX, _viewModel.CursorPhysicalY);
-        _viewModel.UpdateCenterPixelHex(hex);
+        _magnifierBuilder.Update(_viewModel.CursorPhysicalX, _viewModel.CursorPhysicalY);
     }
 
     private void ApplyVirtualBoundsWithSetWindowPos()

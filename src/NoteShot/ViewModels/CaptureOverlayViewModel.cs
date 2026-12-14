@@ -20,11 +20,11 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     /// <summary>
     /// 拡大ルーペパネルの固定高さ（DIP）。
     /// </summary>
-    public const double LoupePanelHeightDip = 204.0;
+    public const double LoupePanelHeightDip = 190.0;
 
     private const double DefaultBadgeWidthDip = 210.0;
     private const double DefaultBadgeHeightDip = 44.0;
-    private const double DefaultHintBarWidthDip = 520.0;
+    private const double DefaultHintBarWidthDip = 720.0;
     private const double DefaultHintBarHeightDip = 32.0;
 
     private readonly List<DetectedRegion> _candidates;
@@ -38,6 +38,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     private double _hintBarHeightDip = DefaultHintBarHeightDip;
 
     private OverlayInteractionState _state = OverlayInteractionState.Hovering;
+    private bool _isPanningSelection;
     private PixelRect _selectionRect = PixelRect.Empty;
     private DetectedRegion? _highlightedRegion;
     private double _windowScaleX = 1.0;
@@ -61,7 +62,6 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     private string _hudText = string.Empty;
     private string _hudTitle = string.Empty;
     private string _loupeCoordinatesText = "X: 0, Y: 0";
-    private string _centerPixelHex = "#000000";
 
     /// <summary>
     /// <see cref="CaptureOverlayViewModel"/> クラスの新しいインスタンスを初期化します。
@@ -119,6 +119,13 @@ public sealed class CaptureOverlayViewModel : ObservableObject
 
     /// <summary>現在任意矩形ドラッグ中であるかを取得します。</summary>
     public bool IsDragging => State == OverlayInteractionState.Dragging;
+
+    /// <summary>任意矩形ドラッグ中に Space キーで選択枠を平行移動しているかを取得します。</summary>
+    public bool IsPanningSelection
+    {
+        get => _isPanningSelection;
+        private set => SetProperty(ref _isPanningSelection, value);
+    }
 
     /// <summary>現在選択またはハイライト中の有効な領域が存在するかを取得します。</summary>
     public bool HasActiveRegion
@@ -282,13 +289,6 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         private set => SetProperty(ref _loupeCoordinatesText, value);
     }
 
-    /// <summary>拡大ルーペ中心ピクセルの 16 進カラー表記（#RRGGBB）を取得します。</summary>
-    public string CenterPixelHex
-    {
-        get => _centerPixelHex;
-        private set => SetProperty(ref _centerPixelHex, value);
-    }
-
     /// <summary>
     /// オーバーレイウィンドウの DPI スケール倍率を更新し、すべての描画座標を再計算します。
     /// </summary>
@@ -327,21 +327,12 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 拡大ルーペ中心ピクセルの色文字列を更新します。
-    /// </summary>
-    public void UpdateCenterPixelHex(string hexColor)
-    {
-        if (!string.IsNullOrWhiteSpace(hexColor))
-        {
-            CenterPixelHex = hexColor;
-        }
-    }
-
-    /// <summary>
     /// マウスカーソル移動（物理スクリーン座標）に応じてホバー検出またはドラッグ選択範囲を更新します。
     /// </summary>
     public void UpdatePointerPosition(int physicalX, int physicalY)
     {
+        int previousX = CursorPhysicalX;
+        int previousY = CursorPhysicalY;
         (int cx, int cy) = OverlaySelectionCalculator.ClampPointToBounds(physicalX, physicalY, VirtualScreenBounds);
         CursorPhysicalX = cx;
         CursorPhysicalY = cy;
@@ -354,13 +345,55 @@ public sealed class CaptureOverlayViewModel : ObservableObject
 
         if (State == OverlayInteractionState.Dragging)
         {
-            SelectionRect = PixelRect.FromPoints(_dragStartX, _dragStartY, cx, cy);
+            if (IsPanningSelection && !SelectionRect.IsEmpty)
+            {
+                TranslateSelectionByDelta(cx - previousX, cy - previousY);
+            }
+            else
+            {
+                SelectionRect = PixelRect.FromPoints(_dragStartX, _dragStartY, cx, cy);
+            }
         }
         else
         {
             UpdateHoverHighlight(cx, cy);
         }
 
+        RecalculateVisuals();
+    }
+
+    /// <summary>
+    /// 任意矩形のドラッグ選択中に、サイズを保ったまま選択枠を平行移動するモードを開始します。
+    /// </summary>
+    /// <returns>平行移動モード中である場合は <see langword="true"/>。</returns>
+    public bool BeginSelectionPan()
+    {
+        if (State != OverlayInteractionState.Dragging || SelectionRect.IsEmpty)
+        {
+            return false;
+        }
+
+        if (IsPanningSelection)
+        {
+            return true;
+        }
+
+        IsPanningSelection = true;
+        RecalculateVisuals();
+        return true;
+    }
+
+    /// <summary>
+    /// 選択枠の平行移動モードを終了し、通常のドラッグ範囲変更へ戻します。
+    /// </summary>
+    public void EndSelectionPan()
+    {
+        if (!IsPanningSelection)
+        {
+            return;
+        }
+
+        IsPanningSelection = false;
         RecalculateVisuals();
     }
 
@@ -392,6 +425,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         CursorPhysicalY = cy;
         _dragStartX = cx;
         _dragStartY = cy;
+        IsPanningSelection = false;
         State = OverlayInteractionState.PendingDrag;
     }
 
@@ -419,7 +453,16 @@ public sealed class CaptureOverlayViewModel : ObservableObject
 
         if (State == OverlayInteractionState.Dragging)
         {
-            if (cx != CursorPhysicalX || cy != CursorPhysicalY)
+            if (IsPanningSelection)
+            {
+                if (cx != CursorPhysicalX || cy != CursorPhysicalY)
+                {
+                    TranslateSelectionByDelta(cx - CursorPhysicalX, cy - CursorPhysicalY);
+                }
+
+                IsPanningSelection = false;
+            }
+            else if (cx != CursorPhysicalX || cy != CursorPhysicalY)
             {
                 SelectionRect = PixelRect.FromPoints(_dragStartX, _dragStartY, cx, cy);
             }
@@ -433,6 +476,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     /// </summary>
     public void HandleRightClick()
     {
+        IsPanningSelection = false;
         if (State != OverlayInteractionState.Hovering)
         {
             State = OverlayInteractionState.Hovering;
@@ -450,6 +494,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
     /// </summary>
     public void Cancel()
     {
+        IsPanningSelection = false;
         IsCancelled = true;
         ConfirmedRegion = null;
         ConfirmedWindowTitle = null;
@@ -580,6 +625,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
 
     private void ConfirmSelection(PixelRect region, string title)
     {
+        IsPanningSelection = false;
         PixelRect clamped = region.Intersect(VirtualScreenBounds);
         if (clamped.IsEmpty)
         {
@@ -590,6 +636,25 @@ public sealed class CaptureOverlayViewModel : ObservableObject
         ConfirmedRegion = clamped;
         ConfirmedWindowTitle = string.IsNullOrWhiteSpace(title) ? "Region" : title;
         CloseRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void TranslateSelectionByDelta(int deltaX, int deltaY)
+    {
+        if (SelectionRect.IsEmpty || (deltaX == 0 && deltaY == 0))
+        {
+            return;
+        }
+
+        PixelRect translated = SelectionRect.TranslateClamped(deltaX, deltaY, VirtualScreenBounds);
+        if (translated.IsEmpty)
+        {
+            return;
+        }
+
+        // 実際に境界クランプされた移動量のみ開始点へ反映し、Space 解放後の再拡大縮小で枠が飛ばないようにする
+        _dragStartX += translated.X - SelectionRect.X;
+        _dragStartY += translated.Y - SelectionRect.Y;
+        SelectionRect = translated;
     }
 
     private void UpdateOverlayDipSize()
@@ -678,7 +743,7 @@ public sealed class CaptureOverlayViewModel : ObservableObject
             HudText = $"{activePhysical.Width} × {activePhysical.Height} px  ({activePhysical.X}, {activePhysical.Y})";
             string baseTitle = HighlightedRegion?.Title ?? string.Empty;
             HudTitle = State == OverlayInteractionState.Dragging
-                ? "任意範囲"
+                ? (IsPanningSelection ? "任意範囲 (移動中)" : "任意範囲")
                 : _currentHoverHierarchy.Count > 1
                     ? $"{baseTitle}  ({_highlightCycleIndex + 1}/{_currentHoverHierarchy.Count})"
                     : baseTitle;
