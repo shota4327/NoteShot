@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
@@ -316,35 +315,31 @@ public static class OverlaySelectionCalculator
             throw new ArgumentException("切り抜き対象領域がスナップショット画像範囲外です。", nameof(targetRegion));
         }
 
-        int bitsPerPixel = snapshot.Format.BitsPerPixel;
-        int stride = ((pixelCrop.Width * bitsPerPixel) + 7) / 8;
-        int requiredBytes = stride * pixelCrop.Height;
-        byte[] pixels = ArrayPool<byte>.Shared.Rent(requiredBytes);
+        var cropped = new WriteableBitmap(
+            pixelCrop.Width,
+            pixelCrop.Height,
+            snapshot.DpiX,
+            snapshot.DpiY,
+            snapshot.Format,
+            snapshot.Palette);
+        cropped.Lock();
 
         try
         {
             snapshot.CopyPixels(
                 new Int32Rect(pixelCrop.X, pixelCrop.Y, pixelCrop.Width, pixelCrop.Height),
-                pixels,
-                stride,
-                0);
-
-            BitmapSource cropped = BitmapSource.Create(
-                pixelCrop.Width,
-                pixelCrop.Height,
-                snapshot.DpiX,
-                snapshot.DpiY,
-                snapshot.Format,
-                snapshot.Palette,
-                pixels,
-                stride);
-            cropped.Freeze();
-            return cropped;
+                cropped.BackBuffer,
+                cropped.BackBufferStride * pixelCrop.Height,
+                cropped.BackBufferStride);
+            cropped.AddDirtyRect(new Int32Rect(0, 0, pixelCrop.Width, pixelCrop.Height));
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(pixels);
+            cropped.Unlock();
         }
+
+        cropped.Freeze();
+        return cropped;
     }
 
     private static DetectedRegion? FindFrontmostTopLevelWindow(

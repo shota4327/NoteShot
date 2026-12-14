@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
@@ -27,6 +28,7 @@ public sealed class QrCodeService : IQrCodeService
 {
     private const int MinQrImageSize = 10;
     private const int BytesPer32BppPixel = 4;
+    private const int StripBufferBudgetBytes = 64 * 1024;
     private const int MaxAutoRotatePixelCount = 2_500_000;
 
     /// <inheritdoc />
@@ -41,8 +43,8 @@ public sealed class QrCodeService : IQrCodeService
 
         try
         {
-            (BitmapSource source, RGBLuminanceSource.BitmapFormat bitmapFormat) = PrepareSourceBitmap(image);
-            RGBLuminanceSource luminanceSource = CreateLuminanceSource(source, bitmapFormat);
+            BitmapSource source = PrepareSourceBitmap(image);
+            LuminanceSource luminanceSource = CreateLuminanceSource(source);
             Result? decoded = DecodeWithStagedFallback(luminanceSource, source.PixelWidth, source.PixelHeight);
             string? text = decoded?.Text;
 
@@ -98,46 +100,63 @@ public sealed class QrCodeService : IQrCodeService
         return format != PixelFormats.Bgr32 && format != PixelFormats.Bgra32;
     }
 
-    private static (BitmapSource Source, RGBLuminanceSource.BitmapFormat BitmapFormat) PrepareSourceBitmap(
-        BitmapSource image)
+    internal static int CalculateStripRowCount(int width, int height)
     {
-        if (image.Format == PixelFormats.Bgr32)
-        {
-            return (image, RGBLuminanceSource.BitmapFormat.BGR32);
-        }
-
-        if (image.Format == PixelFormats.Bgra32)
-        {
-            return (image, RGBLuminanceSource.BitmapFormat.BGRA32);
-        }
-
-        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        return (converted, RGBLuminanceSource.BitmapFormat.BGRA32);
+        int stride = width * BytesPer32BppPixel;
+        return Math.Max(1, Math.Min(height, StripBufferBudgetBytes / stride));
     }
 
-    private static RGBLuminanceSource CreateLuminanceSource(
-        BitmapSource source,
-        RGBLuminanceSource.BitmapFormat bitmapFormat)
+    private static BitmapSource PrepareSourceBitmap(BitmapSource image)
+    {
+        if (!RequiresFormatConversion(image.Format))
+        {
+            return image;
+        }
+
+        return new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+    }
+
+    private static LuminanceSource CreateLuminanceSource(BitmapSource source)
     {
         int width = source.PixelWidth;
         int height = source.PixelHeight;
         int stride = width * BytesPer32BppPixel;
-        int requiredBytes = stride * height;
-        byte[] pixels = ArrayPool<byte>.Shared.Rent(requiredBytes);
+        int rowsPerStrip = CalculateStripRowCount(width, height);
+        byte[] stripBuffer = ArrayPool<byte>.Shared.Rent(stride * rowsPerStrip);
+        byte[] luminances = GC.AllocateUninitializedArray<byte>(width * height);
 
         try
         {
-            source.CopyPixels(pixels, stride, 0);
-            return new RGBLuminanceSource(pixels, width, height, bitmapFormat);
+            for (int y = 0; y < height; y += rowsPerStrip)
+            {
+                int currentRows = Math.Min(rowsPerStrip, height - y);
+                source.CopyPixels(new Int32Rect(0, y, width, currentRows), stripBuffer, stride, 0);
+
+                for (int row = 0; row < currentRows; row++)
+                {
+                    int srcOffset = row * stride;
+                    int dstOffset = (y + row) * width;
+                    for (int x = 0; x < width; x++)
+                    {
+                        byte b = stripBuffer[srcOffset];
+                        byte g = stripBuffer[srcOffset + 1];
+                        byte r = stripBuffer[srcOffset + 2];
+                        luminances[dstOffset + x] = (byte)((r + (g << 1) + b) >> 2);
+                        srcOffset += BytesPer32BppPixel;
+                    }
+                }
+            }
+
+            return new PrecomputedLuminanceSource(luminances, width, height);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(pixels);
+            ArrayPool<byte>.Shared.Return(stripBuffer);
         }
     }
 
     private static Result? DecodeWithStagedFallback(
-        RGBLuminanceSource luminanceSource,
+        LuminanceSource luminanceSource,
         int width,
         int height)
     {
@@ -179,5 +198,18 @@ public sealed class QrCodeService : IQrCodeService
                 TryInverted = tryInverted
             }
         };
+    }
+
+    private sealed class PrecomputedLuminanceSource : BaseLuminanceSource
+    {
+        public PrecomputedLuminanceSource(byte[] luminances, int width, int height)
+            : base(luminances, width, height)
+        {
+        }
+
+        protected override LuminanceSource CreateLuminanceSource(byte[] newLuminances, int width, int height)
+        {
+            return new PrecomputedLuminanceSource(newLuminances, width, height);
+        }
     }
 }

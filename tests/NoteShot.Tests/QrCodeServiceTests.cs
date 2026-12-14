@@ -118,6 +118,21 @@ public sealed class QrCodeServiceTests
     }
 
     /// <summary>
+    /// 4K 相当の大解像度画像でも 1 ストリップあたりの一時バッファサイズが LOH 閾値（85,000 バイト）未満に収まることを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(3840, 2160)]
+    public void CalculateStripRowCount_KeepsStripBufferBelowLohThreshold(int width, int height)
+    {
+        int rowsPerStrip = QrCodeService.CalculateStripRowCount(width, height);
+        int stripBytes = width * 4 * rowsPerStrip;
+
+        Assert.True(rowsPerStrip >= 1);
+        Assert.True(stripBytes < 85_000);
+    }
+
+    /// <summary>
     /// QR コードを含まない単色画像を渡した場合に <see langword="null"/> を返すことを検証します。
     /// </summary>
     [Fact]

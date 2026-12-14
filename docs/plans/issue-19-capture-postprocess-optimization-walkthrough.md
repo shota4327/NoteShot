@@ -8,10 +8,10 @@ GitHub Issue #19（`[性能改善] キャプチャ後処理の非同期化・QR�
 - `src/NoteShot/Models/CaptureSummary.cs`（新規作成）
   - `BitmapSource` を保持しない軽量メタデータレコード `CaptureSummary` と、`CaptureResult` から変換する `CaptureSummary.FromResult(CaptureResult)` を追加しました。
 - `src/NoteShot/Services/OverlaySelectionCalculator.cs`
-  - `CropFromSnapshot` で元スナップショットへの参照を保持する `CroppedBitmap` の使用を廃止し、`ArrayPool<byte>.Shared` から切り抜き領域分のバッファを一時借用して `CopyPixels` → `BitmapSource.Create` → `Freeze` で独立した `BitmapSource` を生成するように変更しました（`finally` でバッファを即時返却）。
+  - `CropFromSnapshot` で元スナップショットへの参照を保持する `CroppedBitmap` の使用を廃止し、`WriteableBitmap` のバックバッファへ直接 `CopyPixels` して `Freeze` することで、元画像参照の切り離しとマネージド配列割り当てゼロを両立しました。
 - `src/NoteShot/Services/QrCodeService.cs`
-  - `PixelFormats.Bgr32` および `PixelFormats.Bgra32` を `FormatConvertedBitmap` で変換せずに直接 `RGBLuminanceSource.BitmapFormat.BGR32` / `BGRA32` として扱うように最適化し、変換要否判定用の `RequiresFormatConversion` を追加しました。
-  - ピクセルコピー先バッファに `ArrayPool<byte>.Shared` を使用して LOH 割り当てを削減しました。
+  - `PixelFormats.Bgr32` および `PixelFormats.Bgra32` を `FormatConvertedBitmap` で変換せずに直接扱うように最適化し、変換要否判定用の `RequiresFormatConversion` を追加しました。
+  - 画像全体の 32bpp バッファを `ArrayPool<byte>.Shared` で一括借用すると 2 のべき乗切り上げにより数十 MB 規模の配列がプールに常駐する問題を回避するため、64KB 以下の水平ストリップ単位（SOH 内・LOH 割り当てゼロ）で `CopyPixels` しながら直接 1 byte/px の輝度配列（`PrecomputedLuminanceSource`）を構築する方式へ最適化しました。
   - スキャン処理を 3 段階（Stage 1: 通常高速スキャン → Stage 2: 反転高速スキャン → Stage 3: 未検出時のみ `TryHarder` フォールバック、かつ総ピクセル数 `2_500_000` 超の画像では `AutoRotate` を抑止）へ最適化しました。
 - `src/NoteShot/Services/CaptureCoordinator.cs`
   - フル解像度 `BitmapSource` を保持していた `LastCaptureResult` を、スレッドセーフな `volatile CaptureSummary?` を返す `LastCaptureSummary` に置き換えました。
@@ -24,6 +24,7 @@ GitHub Issue #19（`[性能改善] キャプチャ後処理の非同期化・QR�
   - `CropFromSnapshot_DetachesSourceSnapshotReference`: `CroppedBitmap` ではない独立 `BitmapSource` が返り、`WeakReference` + GC 後に元スナップショットが回収されることを検証。
 - `tests/NoteShot.Tests/QrCodeServiceTests.cs`
   - `Decode_Bgr32BitmapFormat_DecodesDirectlyWithoutConversion`: `RequiresFormatConversion` が `Bgr32` / `Bgra32` で `false`、`Bgr24` で `true` を返すこと、および `Bgr32` 画像が正しくデコードできることを検証。
+  - `CalculateStripRowCount_KeepsStripBufferBelowLohThreshold`: 1920×1080 および 3840×2160（4K）の画像でも 1 ストリップあたりの一時バッファサイズが LOH 閾値（85,000 バイト）未満に収まることを検証。
 - `tests/NoteShot.Tests/CaptureCoordinatorTests.cs`
   - 既存の `LastCaptureResult` 検証を `LastCaptureSummary` 検証へ更新。
   - `ExecuteCapture_LastCaptureSummaryDoesNotRetainBitmapReference`: `LastCaptureSummary` 更新後に元の `BitmapSource` が GC 回収可能であることを検証。
@@ -39,4 +40,4 @@ GitHub Issue #19（`[性能改善] キャプチャ後処理の非同期化・QR�
 | 検証項目 | コマンド | 結果 |
 |---|---|---|
 | ソリューションビルド | `dotnet build` | 成功（警告 `0`、エラー `0`） |
-| 単体テスト全件実行 | `dotnet test --no-build` | 成功（合計 `290` 件 / 合格 `290` 件 / 失敗 `0` 件 / スキップ `0` 件） |
+| 単体テスト全件実行 | `dotnet test --no-build` | 成功（合計 `292` 件 / 合格 `292` 件 / 失敗 `0` 件 / スキップ `0` 件） |
