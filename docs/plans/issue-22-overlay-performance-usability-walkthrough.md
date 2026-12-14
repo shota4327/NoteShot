@@ -40,3 +40,9 @@ GitHub Issue #22（`[操作性・性能改善] 領域選択オーバーレイの
 - ルーペ下部が座標表示のみのシンプルな見た目になっていること。
 - 任意範囲のドラッグ中に `Space` キーを押しながらドラッグすると選択枠のサイズを保ったまま平行移動（枠色がアンバー、タイトルが `任意範囲 (移動中)`）でき、画面端でも潰れずにクランプされ、`Space` を離すと引き続きサイズ調整できること。
 - ホバー中の `Space` キー押下による要素確定撮影が従来どおり動作すること。
+
+---
+
+## 4. リリース準備（v0.10.0）
+- [`Directory.Build.props`](file:///c:/Git/NoteShot/Directory.Build.props) の 4 項目（`Version`, `InformationalVersion`, `AssemblyVersion`, `FileVersion`）を `0.10.0` / `0.10.0.0` へ更新しました。
+- [`CHANGELOG.md`](file:///c:/Git/NoteShot/CHANGELOG.md) に `## [0.10.0] - 2026-12-14` セクションを追加しました。
