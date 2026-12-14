@@ -70,6 +70,20 @@ public sealed class ThumbnailLoaderService : IThumbnailLoaderService
         _maxCacheEntries = Math.Max(16, maxCacheEntries);
     }
 
+    /// <summary>
+    /// 現在のメモリキャッシュ保持件数を取得します（テスト検証用）。
+    /// </summary>
+    internal int CachedEntryCount
+    {
+        get
+        {
+            lock (_cacheLock)
+            {
+                return _cache.Count;
+            }
+        }
+    }
+
     /// <inheritdoc />
     public async Task<BitmapSource?> LoadThumbnailAsync(WorkspaceItem item, CancellationToken cancellationToken = default)
     {
@@ -85,7 +99,15 @@ public sealed class ThumbnailLoaderService : IThumbnailLoaderService
             return cached;
         }
 
-        return await Task.Run(() => DecodeAndCacheAsync(item, cancellationToken), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => DecodeAndCacheAsync(item, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />
@@ -155,11 +177,12 @@ public sealed class ThumbnailLoaderService : IThumbnailLoaderService
             }
 
             BitmapSource? decoded = DecodeThumbnail(item.FilePath, _decodePixelWidth);
-            if (decoded is not null && !_disposed)
+            if (decoded is null || _disposed || cancellationToken.IsCancellationRequested)
             {
-                AddToCache(item.CacheKey, decoded);
+                return null;
             }
 
+            AddToCache(item.CacheKey, decoded);
             return decoded;
         }
         catch (OperationCanceledException)

@@ -694,6 +694,8 @@ public sealed class CaptureCoordinatorTests
 
         public IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath) => [];
 
+        public WorkspaceItem? TryLoadItem(string filePath) => null;
+
         public WorkspaceRenameResult RenameItem(WorkspaceItem item, string newDisplayName) =>
             new(false, null, "unused");
 

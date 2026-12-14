@@ -139,17 +139,179 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(second.FilePath, viewModel.SelectedItem.Item.FilePath);
     }
 
+    /// <summary>
+    /// ダーティ状態管理および RefreshAsync / RefreshIfDirtyAsync（保存先変更・日付跨ぎ含む）の挙動を検証します。
+    /// </summary>
+    [Fact]
+    public async Task RefreshIfDirtyAsync_RefreshesOnlyWhenDirtyOrContextChanged()
+    {
+        WorkspaceItem item = CreateItem(@"C:\Captures\20261211_200000_Sample.png", "Sample", FixedNow);
+        var workspace = new FakeWorkspaceService([item]);
+        string saveDirectory = @"C:\Captures";
+        DateTimeOffset currentNow = FixedNow;
+        WorkspaceViewModel viewModel = CreateViewModel(
+            workspace,
+            out _,
+            out _,
+            out _,
+            saveDirectoryAccessor: () => saveDirectory,
+            clock: () => currentNow);
+
+        Assert.True(viewModel.IsDirty);
+
+        await viewModel.RefreshIfDirtyAsync();
+        Assert.False(viewModel.IsDirty);
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+
+        // クリーン状態では全件スキャンが走らない
+        await viewModel.RefreshIfDirtyAsync();
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+
+        // 明示的ダーティ化で再読み込みされる
+        viewModel.MarkDirty();
+        Assert.True(viewModel.IsDirty);
+        await viewModel.RefreshIfDirtyAsync();
+        Assert.False(viewModel.IsDirty);
+        Assert.Equal(2, workspace.LoadItemsCallCount);
+
+        // 保存先フォルダ変更でダーティ扱いとなる
+        saveDirectory = @"C:\Captures2";
+        Assert.True(viewModel.IsDirty);
+        await viewModel.RefreshIfDirtyAsync();
+        Assert.False(viewModel.IsDirty);
+        Assert.Equal(3, workspace.LoadItemsCallCount);
+
+        // 日付跨ぎ（「今日」→「昨日」境界変化）でもダーティ扱いとなる
+        currentNow = FixedNow.AddDays(1);
+        Assert.True(viewModel.IsDirty);
+        await viewModel.RefreshIfDirtyAsync();
+        Assert.False(viewModel.IsDirty);
+        Assert.Equal(4, workspace.LoadItemsCallCount);
+    }
+
+    /// <summary>
+    /// 非表示中の連続撮影完了ではディレクトリ全走査を行わずダーティ状態のみ記録し、次回表示時に 1 回だけ最新化することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task HandleCaptureCompletedAsync_WhenHidden_MarksDirtyWithoutScanningUntilShown()
+    {
+        WorkspaceItem initial = CreateItem(@"C:\Captures\20261211_190000_Initial.png", "Initial", FixedNow.AddHours(-1));
+        WorkspaceItem firstShot = CreateItem(@"C:\Captures\20261211_200000_Shot1.png", "Shot1", FixedNow);
+        WorkspaceItem secondShot = CreateItem(@"C:\Captures\20261211_201000_Shot2.png", "Shot2", FixedNow.AddMinutes(10));
+        var workspace = new FakeWorkspaceService([initial]);
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out _, out _);
+
+        await viewModel.RefreshAsync();
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+
+        workspace.AddItem(firstShot);
+        workspace.AddItem(secondShot);
+
+        bool firstUpdated = await viewModel.HandleCaptureCompletedAsync(firstShot.FilePath, isWorkspaceVisible: false);
+        bool secondUpdated = await viewModel.HandleCaptureCompletedAsync(secondShot.FilePath, isWorkspaceVisible: false);
+
+        Assert.False(firstUpdated);
+        Assert.False(secondUpdated);
+        Assert.True(viewModel.IsDirty);
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+        Assert.Equal(0, workspace.TryLoadItemCallCount);
+
+        await viewModel.RefreshIfDirtyAsync();
+        Assert.False(viewModel.IsDirty);
+        Assert.Equal(2, workspace.LoadItemsCallCount);
+        Assert.Equal(3, viewModel.TotalItemCount);
+    }
+
+    /// <summary>
+    /// 表示中の通常撮影では TryLoadItem で差分挿入して全件スキャンを回避し、同一 CacheKey の重複反映や保持上限時は適切に処理することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task HandleCaptureCompletedAsync_WhenVisible_UsesIncrementalUpdateAndHandlesDeduplicationAndPruneFallback()
+    {
+        WorkspaceItem initial = CreateItem(@"C:\Captures\20261211_190000_Initial.png", "Initial", FixedNow.AddHours(-1));
+        WorkspaceItem shot = CreateItem(@"C:\Captures\20261211_200000_Shot.png", "Shot", FixedNow);
+        var workspace = new FakeWorkspaceService([initial]);
+        var settings = new AppSettings();
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out _, out _, out _, settings);
+
+        await viewModel.RefreshAsync();
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+
+        int localChangeNotificationCount = 0;
+        viewModel.LocalFileChanged += (_, _) => localChangeNotificationCount++;
+
+        workspace.AddItem(shot);
+        bool updated = await viewModel.HandleCaptureCompletedAsync(shot.FilePath, isWorkspaceVisible: true);
+
+        Assert.True(updated);
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+        Assert.Equal(1, workspace.TryLoadItemCallCount);
+        Assert.Equal(1, localChangeNotificationCount);
+        Assert.Equal(2, viewModel.TotalItemCount);
+
+        // 同一 CacheKey 既反映時は再構築しない
+        int displayRowsChangedCount = 0;
+        viewModel.DisplayRows.CollectionChanged += (_, _) => displayRowsChangedCount++;
+        bool duplicateUpdated = await viewModel.HandleCaptureCompletedAsync(shot.FilePath, isWorkspaceVisible: true);
+
+        Assert.False(duplicateUpdated);
+        Assert.Equal(0, displayRowsChangedCount);
+        Assert.Equal(1, workspace.LoadItemsCallCount);
+
+        // 保持上限設定が有効な場合は削除反映のため RefreshAsync へフォールバックする
+        settings.MaxHistoryCount = 10;
+        bool pruneFallbackUpdated = await viewModel.HandleCaptureCompletedAsync(shot.FilePath, isWorkspaceVisible: true);
+
+        Assert.True(pruneFallbackUpdated);
+        Assert.Equal(2, workspace.LoadItemsCallCount);
+    }
+
+    /// <summary>
+    /// ReleaseAllThumbnails により保持中の全アイテムのサムネイル参照が解放されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task ReleaseAllThumbnails_ClearsLoadedThumbnailsOnAllItems()
+    {
+        WorkspaceItem first = CreateItem(@"C:\Captures\20261211_200000_First.png", "First", FixedNow);
+        WorkspaceItem second = CreateItem(@"C:\Captures\20261211_190000_Second.png", "Second", FixedNow.AddHours(-1));
+        var workspace = new FakeWorkspaceService([first, second]);
+        WorkspaceViewModel viewModel = CreateViewModel(workspace, out FakeThumbnailLoader loader, out _, out _);
+
+        byte[] pixels = new byte[2 * 2 * 4];
+        BitmapSource bitmap = BitmapSource.Create(2, 2, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, 8);
+        bitmap.Freeze();
+        loader.BitmapToReturn = bitmap;
+
+        await viewModel.RefreshAsync();
+        WorkspaceThumbnailRow row = Assert.IsType<WorkspaceThumbnailRow>(viewModel.DisplayRows[1]);
+        foreach (WorkspaceItemViewModel itemVm in row.Items)
+        {
+            await itemVm.EnsureThumbnailLoadedAsync();
+            Assert.NotNull(itemVm.Thumbnail);
+        }
+
+        viewModel.ReleaseAllThumbnails();
+
+        foreach (WorkspaceItemViewModel itemVm in row.Items)
+        {
+            Assert.Null(itemVm.Thumbnail);
+        }
+    }
+
     private static WorkspaceViewModel CreateViewModel(
         FakeWorkspaceService workspace,
         out FakeThumbnailLoader loader,
         out FakeClipboardService clipboard,
         out FakeExternalLauncherService launcher,
-        AppSettings? settings = null)
+        AppSettings? settings = null,
+        Func<string>? saveDirectoryAccessor = null,
+        Func<DateTimeOffset>? clock = null)
     {
         loader = new FakeThumbnailLoader();
         clipboard = new FakeClipboardService();
         launcher = new FakeExternalLauncherService();
         AppSettings effectiveSettings = settings ?? new AppSettings();
+        Func<string> dirAccessor = saveDirectoryAccessor ?? (() => @"C:\Captures");
 
         return new WorkspaceViewModel(
             workspace,
@@ -157,8 +319,8 @@ public sealed class WorkspaceViewModelTests
             clipboard,
             launcher,
             () => effectiveSettings,
-            _ => @"C:\Captures",
-            () => FixedNow);
+            _ => dirAccessor(),
+            clock ?? (() => FixedNow));
     }
 
     private static WorkspaceItem CreateItem(string filePath, string title, DateTimeOffset capturedAt)
@@ -180,10 +342,24 @@ public sealed class WorkspaceViewModelTests
     {
         private readonly List<WorkspaceItem> _items = [.. initialItems];
 
+        public int LoadItemsCallCount { get; private set; }
+        public int TryLoadItemCallCount { get; private set; }
         public string? LastDeletedPath { get; private set; }
         public bool LastMoveToRecycleBin { get; private set; }
 
-        public IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath) => _items.ToArray();
+        public void AddItem(WorkspaceItem item) => _items.Add(item);
+
+        public IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath)
+        {
+            LoadItemsCallCount++;
+            return _items.ToArray();
+        }
+
+        public WorkspaceItem? TryLoadItem(string filePath)
+        {
+            TryLoadItemCallCount++;
+            return _items.FirstOrDefault(x => string.Equals(x.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+        }
 
         public WorkspaceRenameResult RenameItem(WorkspaceItem item, string newDisplayName)
         {
@@ -217,10 +393,11 @@ public sealed class WorkspaceViewModelTests
 
     private sealed class FakeThumbnailLoader : IThumbnailLoaderService
     {
+        public BitmapSource? BitmapToReturn { get; set; }
         public List<string> InvalidatedPaths { get; } = [];
 
         public Task<BitmapSource?> LoadThumbnailAsync(WorkspaceItem item, CancellationToken cancellationToken = default) =>
-            Task.FromResult<BitmapSource?>(null);
+            Task.FromResult(BitmapToReturn);
 
         public void Invalidate(string filePath) => InvalidatedPaths.Add(filePath);
 
