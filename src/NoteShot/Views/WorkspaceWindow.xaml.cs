@@ -34,6 +34,8 @@ namespace NoteShot.Views;
 public partial class WorkspaceWindow : WpfWindow
 {
     private const int WatcherDebounceMilliseconds = 300;
+    private const int SuccessFeedbackDurationMilliseconds = 1800;
+    private const int ErrorFeedbackDurationMilliseconds = 3500;
 
     private readonly WorkspaceViewModel _viewModel;
     private readonly DpiCoordinateService _dpiCoordinateService;
@@ -41,6 +43,7 @@ public partial class WorkspaceWindow : WpfWindow
     private readonly Action<WorkspaceWindowBounds> _boundsSaver;
     private readonly DispatcherTimer _watcherDebounceTimer;
     private readonly DispatcherTimer _autoHideDelayTimer;
+    private readonly DispatcherTimer _feedbackClearTimer;
     private readonly WorkspaceWatcherCoalescer _watcherCoalescer = new();
 
     private FileSystemWatcher? _directoryWatcher;
@@ -97,12 +100,17 @@ public partial class WorkspaceWindow : WpfWindow
         };
         _autoHideDelayTimer.Tick += OnAutoHideDelayTimerTick;
 
+        _feedbackClearTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+        _feedbackClearTimer.Tick += OnFeedbackClearTimerTick;
+
         SizeChanged += OnWindowSizeChanged;
         PreviewKeyDown += OnWindowPreviewKeyDown;
         MouseEnter += OnWindowMouseEnter;
         MouseLeave += OnWindowMouseLeave;
         IsVisibleChanged += OnWindowIsVisibleChanged;
         _viewModel.LocalFileChanged += OnViewModelLocalFileChanged;
+        _viewModel.FeedbackRaised += OnViewModelFeedbackRaised;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         WpfVirtualizingStackPanel.AddCleanUpVirtualizedItemHandler(RowsItemsControl, OnRowsCleanUpVirtualizedItem);
     }
 
@@ -132,6 +140,7 @@ public partial class WorkspaceWindow : WpfWindow
         bool wasTopmost = Topmost;
         Topmost = true;
         Topmost = wasTopmost;
+        _viewModel.SyncAutoHideSetting();
         Focus();
 
         ScheduleAutoHideIfEligible();
@@ -184,6 +193,8 @@ public partial class WorkspaceWindow : WpfWindow
             return;
         }
 
+        _viewModel.SyncAutoHideSetting();
+
         if (!_isVisibleState)
         {
             if (!string.Equals(_watchedDirectory, _viewModel.CurrentSaveDirectory, StringComparison.OrdinalIgnoreCase))
@@ -195,6 +206,7 @@ public partial class WorkspaceWindow : WpfWindow
             return;
         }
 
+        ApplyAutoHideState();
         EnsureDirectoryWatcherStarted();
         _watcherCoalescer.ClearPendingChanges();
         _watcherDebounceTimer.Stop();
@@ -230,6 +242,8 @@ public partial class WorkspaceWindow : WpfWindow
         PersistCurrentBounds();
 
         _autoHideDelayTimer.Tick -= OnAutoHideDelayTimerTick;
+        _feedbackClearTimer.Stop();
+        _feedbackClearTimer.Tick -= OnFeedbackClearTimerTick;
         _watcherDebounceTimer.Stop();
         _watcherDebounceTimer.Tick -= OnWatcherDebounceTimerTick;
 
@@ -239,6 +253,8 @@ public partial class WorkspaceWindow : WpfWindow
         MouseLeave -= OnWindowMouseLeave;
         IsVisibleChanged -= OnWindowIsVisibleChanged;
         _viewModel.LocalFileChanged -= OnViewModelLocalFileChanged;
+        _viewModel.FeedbackRaised -= OnViewModelFeedbackRaised;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         WpfVirtualizingStackPanel.RemoveCleanUpVirtualizedItemHandler(RowsItemsControl, OnRowsCleanUpVirtualizedItem);
 
         _watcherCoalescer.ClearPendingChanges();
@@ -263,6 +279,9 @@ public partial class WorkspaceWindow : WpfWindow
     private void HideAndSaveBounds()
     {
         ResetOpacityAndStopAutoHide();
+        _feedbackClearTimer.Stop();
+        _viewModel.ClearFeedback();
+        _viewModel.ResetPin();
         _viewModel.CancelRename();
         PersistCurrentBounds();
         Hide();
@@ -318,7 +337,61 @@ public partial class WorkspaceWindow : WpfWindow
             IsMouseOver,
             _isContextMenuOpen,
             isRenaming,
-            _isDragging);
+            _isDragging,
+            _viewModel.IsAutoHideEnabled,
+            _viewModel.IsPinned);
+    }
+
+    private void ApplyAutoHideState()
+    {
+        if (IsAutoHidePaused())
+        {
+            PauseAutoHideAndRestoreOpacity();
+            return;
+        }
+
+        ScheduleAutoHideIfEligible();
+    }
+
+    private void ResetAutoHideOnUserActivity()
+    {
+        ResetOpacityAndStopAutoHide();
+        ScheduleAutoHideIfEligible();
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_isCleanedUp || !IsVisible)
+        {
+            return;
+        }
+
+        if (e.PropertyName is nameof(WorkspaceViewModel.IsPinned) or nameof(WorkspaceViewModel.IsAutoHideEnabled))
+        {
+            ApplyAutoHideState();
+        }
+    }
+
+    private void OnViewModelFeedbackRaised(object? sender, WorkspaceFeedbackMessage e)
+    {
+        if (_isCleanedUp || !IsVisible)
+        {
+            return;
+        }
+
+        int durationMs = e.Severity == WorkspaceFeedbackSeverity.Error
+            ? ErrorFeedbackDurationMilliseconds
+            : SuccessFeedbackDurationMilliseconds;
+
+        _feedbackClearTimer.Stop();
+        _feedbackClearTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
+        _feedbackClearTimer.Start();
+    }
+
+    private void OnFeedbackClearTimerTick(object? sender, EventArgs e)
+    {
+        _feedbackClearTimer.Stop();
+        _viewModel.ClearFeedback();
     }
 
     private void PauseAutoHideAndRestoreOpacity()
@@ -419,8 +492,14 @@ public partial class WorkspaceWindow : WpfWindow
 
     private void OnWindowPreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
+        if (_isContextMenuOpen)
+        {
+            return;
+        }
+
         if (e.Key == Key.F5)
         {
+            ResetAutoHideOnUserActivity();
             _ = RefreshWorkspaceSafelyAsync(forceFullRefresh: true);
             e.Handled = true;
             return;
@@ -428,16 +507,37 @@ public partial class WorkspaceWindow : WpfWindow
 
         if (Keyboard.FocusedElement is WpfTextBox)
         {
+            ResetAutoHideOnUserActivity();
             return;
         }
 
         HandleListShortcutKey(e);
+        if (e.Key != Key.Escape)
+        {
+            ResetAutoHideOnUserActivity();
+        }
     }
 
     private void HandleListShortcutKey(WpfKeyEventArgs e)
     {
         switch (e.Key)
         {
+            case Key.Left:
+                MoveSelectionAndScroll(WorkspaceNavigationDirection.Left);
+                e.Handled = true;
+                break;
+            case Key.Right:
+                MoveSelectionAndScroll(WorkspaceNavigationDirection.Right);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                MoveSelectionAndScroll(WorkspaceNavigationDirection.Up);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                MoveSelectionAndScroll(WorkspaceNavigationDirection.Down);
+                e.Handled = true;
+                break;
             case Key.Enter:
                 _viewModel.OpenItem();
                 e.Handled = true;
@@ -446,7 +546,12 @@ public partial class WorkspaceWindow : WpfWindow
                 _viewModel.CopyImage();
                 e.Handled = true;
                 break;
+            case Key.P when (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control:
+                _viewModel.TogglePin();
+                e.Handled = true;
+                break;
             case Key.F2:
+                ScrollItemIntoView(_viewModel.SelectedItem);
                 _viewModel.BeginRename();
                 e.Handled = true;
                 break;
@@ -461,11 +566,52 @@ public partial class WorkspaceWindow : WpfWindow
         }
     }
 
+    private void MoveSelectionAndScroll(WorkspaceNavigationDirection direction)
+    {
+        WorkspaceItemViewModel? selected = _viewModel.MoveSelection(direction);
+        ScrollItemIntoView(selected);
+    }
+
+    private void ScrollItemIntoView(WorkspaceItemViewModel? item)
+    {
+        int rowIndex = _viewModel.FindDisplayRowIndex(item);
+        if (rowIndex < 0)
+        {
+            return;
+        }
+
+        if (RowsItemsControl.ItemContainerGenerator.ContainerFromIndex(rowIndex) is FrameworkElement realizedContainer)
+        {
+            realizedContainer.BringIntoView();
+            return;
+        }
+
+        WorkspaceVirtualizingStackPanel? panel = FindVisualChild<WorkspaceVirtualizingStackPanel>(RowsItemsControl);
+        panel?.ScrollIndexIntoView(rowIndex);
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Loaded,
+            () =>
+            {
+                if (_isCleanedUp || !IsVisible)
+                {
+                    return;
+                }
+
+                if (RowsItemsControl.ItemContainerGenerator.ContainerFromIndex(rowIndex) is FrameworkElement container)
+                {
+                    container.BringIntoView();
+                }
+
+                EnsureRealizedThumbnailsLoaded();
+            });
+    }
+
     private void HandleEscapeKey()
     {
         if (_viewModel.TryCancelRename())
         {
-            ScheduleAutoHideIfEligible();
+            ResetAutoHideOnUserActivity();
             return;
         }
 
@@ -725,6 +871,7 @@ public partial class WorkspaceWindow : WpfWindow
         }
 
         _viewModel.SelectItem(itemVm);
+        Focus();
 
         if (e.ClickCount == 2 && !itemVm.IsRenaming)
         {
@@ -798,6 +945,7 @@ public partial class WorkspaceWindow : WpfWindow
         if (sender is FrameworkElement { DataContext: WorkspaceItemViewModel itemVm })
         {
             _viewModel.SelectItem(itemVm);
+        Focus();
         }
     }
 
@@ -1018,6 +1166,27 @@ public partial class WorkspaceWindow : WpfWindow
         _directoryWatcher.Dispose();
         _directoryWatcher = null;
         _watchedDirectory = null;
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int childCount = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < childCount; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T target)
+            {
+                return target;
+            }
+
+            T? nested = FindVisualChild<T>(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 
     private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject

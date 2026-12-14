@@ -749,6 +749,18 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="ワークスペースの表示動作" Style="{StaticResource SectionTitleStyle}" />
+                                <CheckBox Content="操作がない場合にワークスペースを自動で閉じる（5秒後にフェードアウト）"
+                                          IsChecked="{Binding EnableWorkspaceAutoHide}"
+                                          Style="{StaticResource DarkCheckBoxStyle}" />
+                                <TextBlock Text="オフにすると、閉じるボタン・Esc キー・ホットキーで閉じるまでワークスペースを表示したままにします。"
+                                           Style="{StaticResource HelpTextStyle}"
+                                           Margin="27,2,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

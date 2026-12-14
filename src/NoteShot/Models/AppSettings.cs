@@ -121,6 +121,11 @@ public sealed class AppSettings
     public bool DeleteToRecycleBin { get; set; } = true;
 
     /// <summary>
+    /// 操作がない場合にワークスペースウィンドウを自動でフェードアウトして閉じるかを取得または設定します。
+    /// </summary>
+    public bool EnableWorkspaceAutoHide { get; set; } = true;
+
+    /// <summary>
     /// ホットキー設定を取得または設定します。
     /// </summary>
     public HotkeySettings Hotkeys { get; set; } = HotkeySettings.CreateDefault();
@@ -160,6 +165,7 @@ public sealed class AppSettings
             MaxHistoryCount = MaxHistoryCount,
             MaxHistoryDays = MaxHistoryDays,
             DeleteToRecycleBin = DeleteToRecycleBin,
+            EnableWorkspaceAutoHide = EnableWorkspaceAutoHide,
             Hotkeys = (Hotkeys ?? HotkeySettings.CreateDefault()).Clone(),
             WorkspaceWindowBounds = WorkspaceWindowBounds is null ? null : WorkspaceWindowBounds with { }
         };

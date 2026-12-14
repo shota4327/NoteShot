@@ -68,6 +68,7 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Null(settings.MaxHistoryCount);
         Assert.Null(settings.MaxHistoryDays);
         Assert.True(settings.DeleteToRecycleBin);
+        Assert.True(settings.EnableWorkspaceAutoHide);
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
         Assert.True(settings.Hotkeys.UseLowLevelKeyboardHook);
@@ -99,6 +100,7 @@ public sealed class SettingsServiceTests : IDisposable
             MaxHistoryCount = 250,
             MaxHistoryDays = 30,
             DeleteToRecycleBin = false,
+            EnableWorkspaceAutoHide = false,
             Hotkeys = new HotkeySettings
             {
                 Region = "Ctrl+Alt+R",
@@ -131,6 +133,7 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(original.MaxHistoryCount, loaded.MaxHistoryCount);
         Assert.Equal(original.MaxHistoryDays, loaded.MaxHistoryDays);
         Assert.Equal(original.DeleteToRecycleBin, loaded.DeleteToRecycleBin);
+        Assert.Equal(original.EnableWorkspaceAutoHide, loaded.EnableWorkspaceAutoHide);
         Assert.Equal(original.Hotkeys.Region, loaded.Hotkeys.Region);
         Assert.Equal(original.Hotkeys.ActiveWindow, loaded.Hotkeys.ActiveWindow);
         Assert.Equal(original.Hotkeys.FullScreen, loaded.Hotkeys.FullScreen);
