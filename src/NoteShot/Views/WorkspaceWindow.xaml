@@ -227,6 +227,7 @@
                                 Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
                                 ToolTip="{Binding ToolTipText}"
                                 Loaded="OnThumbnailCardLoaded"
+                                Unloaded="OnThumbnailCardUnloaded"
                                 DataContextChanged="OnThumbnailCardDataContextChanged"
                                 PreviewMouseLeftButtonDown="OnThumbnailCardMouseLeftButtonDown"
                                 PreviewMouseMove="OnThumbnailCardMouseMove"

@@ -14,7 +14,10 @@ namespace NoteShot.ViewModels;
 public sealed partial class WorkspaceItemViewModel : ObservableObject
 {
     private readonly IThumbnailLoaderService _thumbnailLoader;
-    private int _loadRequested;
+    private readonly Lock _thumbnailStateLock = new();
+    private CancellationTokenSource? _loadCts;
+    private int _loadVersion;
+    private bool _isLoading;
 
     [ObservableProperty]
     private BitmapSource? _thumbnail;
@@ -84,29 +87,161 @@ public sealed partial class WorkspaceItemViewModel : ObservableObject
     /// </summary>
     public void EnsureThumbnailLoaded()
     {
-        if (Thumbnail is not null || Interlocked.Exchange(ref _loadRequested, 1) != 0)
-        {
-            return;
-        }
-
-        _ = LoadThumbnailCoreAsync();
+        _ = EnsureThumbnailLoadedAsync();
     }
 
-    private async Task LoadThumbnailCoreAsync()
+    /// <summary>
+    /// サムネイルが未読み込みの場合に非同期読み込みを開始し、完了まで待機します。
+    /// </summary>
+    /// <returns>読み込み処理の完了を表すタスク。</returns>
+    public Task EnsureThumbnailLoadedAsync()
     {
-        BitmapSource? loaded = await _thumbnailLoader.LoadThumbnailAsync(Item).ConfigureAwait(false);
-        if (loaded is null)
+        CancellationTokenSource cts;
+        int version;
+
+        lock (_thumbnailStateLock)
         {
-            return;
+            if (Thumbnail is not null || _isLoading)
+            {
+                return Task.CompletedTask;
+            }
+
+            _isLoading = true;
+            version = ++_loadVersion;
+            cts = new CancellationTokenSource();
+            _loadCts = cts;
         }
 
-        Dispatcher? dispatcher = WpfApplication.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.CheckAccess())
+        return LoadThumbnailCoreAsync(version, cts);
+    }
+
+    /// <summary>
+    /// 保持しているサムネイル参照を解放し、進行中の読み込みがあればキャンセルします。
+    /// </summary>
+    public void ReleaseThumbnail()
+    {
+        CancellationTokenSource? ctsToCancel;
+        lock (_thumbnailStateLock)
         {
-            await dispatcher.BeginInvoke(() => Thumbnail = loaded);
-            return;
+            _loadVersion++;
+            _isLoading = false;
+            ctsToCancel = _loadCts;
+            _loadCts = null;
+        }
+
+        if (ctsToCancel is not null)
+        {
+            try
+            {
+                ctsToCancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 破棄競合時は無視する
+            }
+        }
+
+        if (Thumbnail is not null)
+        {
+            Thumbnail = null;
+        }
+    }
+
+    private async Task LoadThumbnailCoreAsync(int version, CancellationTokenSource cts)
+    {
+        try
+        {
+            BitmapSource? loaded = await TryDecodeThumbnailAsync(cts.Token).ConfigureAwait(false);
+            if (loaded is null || !IsCurrentVersion(version))
+            {
+                ResetLoadingStateIfCurrent(version);
+                return;
+            }
+
+            Dispatcher? dispatcher = WpfApplication.Current?.Dispatcher;
+            if (dispatcher is not null && !dispatcher.CheckAccess())
+            {
+                try
+                {
+                    await dispatcher.InvokeAsync(() => CompleteThumbnailLoad(loaded, version));
+                }
+                catch (TaskCanceledException)
+                {
+                    ResetLoadingStateIfCurrent(version);
+                }
+
+                return;
+            }
+
+            CompleteThumbnailLoad(loaded, version);
+        }
+        finally
+        {
+            lock (_thumbnailStateLock)
+            {
+                if (ReferenceEquals(_loadCts, cts))
+                {
+                    _loadCts = null;
+                }
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private async Task<BitmapSource?> TryDecodeThumbnailAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _thumbnailLoader.LoadThumbnailAsync(Item, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private bool IsCurrentVersion(int version)
+    {
+        lock (_thumbnailStateLock)
+        {
+            return _loadVersion == version;
+        }
+    }
+
+    private void ResetLoadingStateIfCurrent(int version)
+    {
+        lock (_thumbnailStateLock)
+        {
+            if (_loadVersion == version)
+            {
+                _isLoading = false;
+            }
+        }
+    }
+
+    private void CompleteThumbnailLoad(BitmapSource loaded, int version)
+    {
+        lock (_thumbnailStateLock)
+        {
+            if (_loadVersion != version)
+            {
+                return;
+            }
+
+            _isLoading = false;
         }
 
         Thumbnail = loaded;
+
+        // UI スレッド反映直前に解放が要求された場合は、再代入による参照残留を打ち消す
+        if (!IsCurrentVersion(version) && Thumbnail is not null)
+        {
+            Thumbnail = null;
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls.Primitives;
@@ -10,6 +11,7 @@ using NoteShot.Models;
 using NoteShot.Services;
 using NoteShot.ViewModels;
 using WpfButtonBase = System.Windows.Controls.Primitives.ButtonBase;
+using WpfCleanUpVirtualizedItemEventArgs = System.Windows.Controls.CleanUpVirtualizedItemEventArgs;
 using WpfDataFormats = System.Windows.DataFormats;
 using WpfDataObject = System.Windows.DataObject;
 using WpfDragDrop = System.Windows.DragDrop;
@@ -21,6 +23,7 @@ using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
 using WpfPoint = System.Windows.Point;
 using WpfScrollBar = System.Windows.Controls.Primitives.ScrollBar;
 using WpfTextBox = System.Windows.Controls.TextBox;
+using WpfVirtualizingStackPanel = System.Windows.Controls.VirtualizingStackPanel;
 using WpfWindow = System.Windows.Window;
 
 namespace NoteShot.Views;
@@ -38,16 +41,23 @@ public partial class WorkspaceWindow : WpfWindow
     private readonly Action<WorkspaceWindowBounds> _boundsSaver;
     private readonly DispatcherTimer _watcherDebounceTimer;
     private readonly DispatcherTimer _autoHideDelayTimer;
+    private readonly WorkspaceWatcherCoalescer _watcherCoalescer = new();
 
     private FileSystemWatcher? _directoryWatcher;
     private string? _watchedDirectory;
     private WpfPoint? _dragOrigin;
     private WorkspaceItemViewModel? _dragTargetItem;
     private int _fadeGeneration;
+    private volatile bool _isVisibleState;
     private bool _isContextMenuOpen;
     private bool _isDragging;
     private bool _hasInitializedBounds;
     private bool _isCleanedUp;
+
+    /// <summary>
+    /// ワークスペースウィンドウが現在表示状態であるかをスレッドセーフに取得します。
+    /// </summary>
+    public bool IsWorkspaceVisible => _isVisibleState;
 
     /// <summary>
     /// トレイからの終了指示などによりウィンドウの実際のクローズを許可するかを取得または設定します。
@@ -91,6 +101,9 @@ public partial class WorkspaceWindow : WpfWindow
         PreviewKeyDown += OnWindowPreviewKeyDown;
         MouseEnter += OnWindowMouseEnter;
         MouseLeave += OnWindowMouseLeave;
+        IsVisibleChanged += OnWindowIsVisibleChanged;
+        _viewModel.LocalFileChanged += OnViewModelLocalFileChanged;
+        WpfVirtualizingStackPanel.AddCleanUpVirtualizedItemHandler(RowsItemsControl, OnRowsCleanUpVirtualizedItem);
     }
 
     /// <summary>
@@ -100,7 +113,6 @@ public partial class WorkspaceWindow : WpfWindow
     {
         ResetOpacityAndStopAutoHide();
         EnsurePlacementRestored();
-        _viewModel.Refresh();
         EnsureDirectoryWatcherStarted();
 
         if (!IsVisible)
@@ -123,6 +135,70 @@ public partial class WorkspaceWindow : WpfWindow
         Focus();
 
         ScheduleAutoHideIfEligible();
+
+        if (_viewModel.IsDirty)
+        {
+            _watcherCoalescer.ClearPendingChanges();
+            _watcherDebounceTimer.Stop();
+            _ = RefreshWorkspaceSafelyAsync(forceFullRefresh: false);
+            return;
+        }
+
+        ScheduleEnsureRealizedThumbnailsLoaded();
+    }
+
+    /// <summary>
+    /// キャプチャ完了時のワークスペース更新を現在の表示状態に応じて実行します。
+    /// </summary>
+    /// <param name="savedFilePath">保存された画像ファイルパス。</param>
+    /// <returns>更新処理の完了を表すタスク。</returns>
+    public async Task HandleCaptureCompletedAsync(string? savedFilePath)
+    {
+        try
+        {
+            if (_isCleanedUp)
+            {
+                return;
+            }
+
+            bool updated = await _viewModel.HandleCaptureCompletedAsync(savedFilePath, _isVisibleState);
+            if (updated && !_isCleanedUp && IsVisible)
+            {
+                ScheduleEnsureRealizedThumbnailsLoaded();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Debug.WriteLine($"Workspace capture update failed: {ex}");
+        }
+    }
+
+    /// <summary>
+    /// 設定変更時に保存先ディレクトリの監視状態とワークスペース履歴の最新化を行います。
+    /// </summary>
+    /// <returns>更新処理の完了を表すタスク。</returns>
+    public async Task RefreshOnSettingsChangedAsync()
+    {
+        if (_isCleanedUp)
+        {
+            return;
+        }
+
+        if (!_isVisibleState)
+        {
+            if (!string.Equals(_watchedDirectory, _viewModel.CurrentSaveDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                DisposeDirectoryWatcher();
+            }
+
+            _viewModel.MarkDirty();
+            return;
+        }
+
+        EnsureDirectoryWatcherStarted();
+        _watcherCoalescer.ClearPendingChanges();
+        _watcherDebounceTimer.Stop();
+        await RefreshWorkspaceSafelyAsync(forceFullRefresh: true);
     }
 
     /// <summary>
@@ -161,7 +237,12 @@ public partial class WorkspaceWindow : WpfWindow
         PreviewKeyDown -= OnWindowPreviewKeyDown;
         MouseEnter -= OnWindowMouseEnter;
         MouseLeave -= OnWindowMouseLeave;
+        IsVisibleChanged -= OnWindowIsVisibleChanged;
+        _viewModel.LocalFileChanged -= OnViewModelLocalFileChanged;
+        WpfVirtualizingStackPanel.RemoveCleanUpVirtualizedItemHandler(RowsItemsControl, OnRowsCleanUpVirtualizedItem);
 
+        _watcherCoalescer.ClearPendingChanges();
+        _viewModel.ReleaseAllThumbnails();
         DisposeDirectoryWatcher();
     }
 
@@ -340,7 +421,7 @@ public partial class WorkspaceWindow : WpfWindow
     {
         if (e.Key == Key.F5)
         {
-            _viewModel.Refresh();
+            _ = RefreshWorkspaceSafelyAsync(forceFullRefresh: true);
             e.Handled = true;
             return;
         }
@@ -508,14 +589,56 @@ public partial class WorkspaceWindow : WpfWindow
         Height = Math.Max(MinHeight, Height + delta);
     }
 
+    private void OnWindowIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        bool visible = e.NewValue is true;
+        _isVisibleState = visible;
+
+        if (!visible)
+        {
+            _watcherDebounceTimer.Stop();
+            _watcherCoalescer.ClearPendingChanges();
+            _viewModel.ReleaseAllThumbnails();
+        }
+    }
+
     private void OnThumbnailCardLoaded(object sender, RoutedEventArgs e)
     {
+        if (!IsVisible)
+        {
+            return;
+        }
+
         RequestCardThumbnail(sender);
+    }
+
+    private void OnThumbnailCardUnloaded(object sender, RoutedEventArgs e)
+    {
+        ReleaseCardThumbnail(sender);
     }
 
     private void OnThumbnailCardDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        RequestCardThumbnail(sender);
+        if (e.OldValue is WorkspaceItemViewModel oldItemVm)
+        {
+            oldItemVm.ReleaseThumbnail();
+        }
+
+        if (IsVisible && e.NewValue is WorkspaceItemViewModel newItemVm)
+        {
+            newItemVm.EnsureThumbnailLoaded();
+        }
+    }
+
+    private void OnRowsCleanUpVirtualizedItem(object sender, WpfCleanUpVirtualizedItemEventArgs e)
+    {
+        if (e.Value is WorkspaceThumbnailRow thumbnailRow)
+        {
+            foreach (WorkspaceItemViewModel itemVm in thumbnailRow.Items)
+            {
+                itemVm.ReleaseThumbnail();
+            }
+        }
     }
 
     private static void RequestCardThumbnail(object sender)
@@ -523,6 +646,69 @@ public partial class WorkspaceWindow : WpfWindow
         if (sender is FrameworkElement { DataContext: WorkspaceItemViewModel itemVm })
         {
             itemVm.EnsureThumbnailLoaded();
+        }
+    }
+
+    private static void ReleaseCardThumbnail(object sender)
+    {
+        if (sender is FrameworkElement { DataContext: WorkspaceItemViewModel itemVm })
+        {
+            itemVm.ReleaseThumbnail();
+        }
+    }
+
+    private void ScheduleEnsureRealizedThumbnailsLoaded()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, EnsureRealizedThumbnailsLoaded);
+    }
+
+    private void EnsureRealizedThumbnailsLoaded()
+    {
+        if (_isCleanedUp || !IsVisible)
+        {
+            return;
+        }
+
+        int count = RowsItemsControl.Items.Count;
+        for (int i = 0; i < count; i++)
+        {
+            if (RowsItemsControl.ItemContainerGenerator.ContainerFromIndex(i) is not null
+                && RowsItemsControl.Items[i] is WorkspaceThumbnailRow thumbnailRow)
+            {
+                foreach (WorkspaceItemViewModel itemVm in thumbnailRow.Items)
+                {
+                    itemVm.EnsureThumbnailLoaded();
+                }
+            }
+        }
+    }
+
+    private async Task RefreshWorkspaceSafelyAsync(bool forceFullRefresh)
+    {
+        try
+        {
+            if (_isCleanedUp)
+            {
+                return;
+            }
+
+            if (forceFullRefresh)
+            {
+                await _viewModel.RefreshAsync();
+            }
+            else
+            {
+                await _viewModel.RefreshIfDirtyAsync();
+            }
+
+            if (!_isCleanedUp && IsVisible)
+            {
+                ScheduleEnsureRealizedThumbnailsLoaded();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Debug.WriteLine($"Workspace refresh failed: {ex}");
         }
     }
 
@@ -691,6 +877,7 @@ public partial class WorkspaceWindow : WpfWindow
             watcher.Deleted += OnDirectoryChanged;
             watcher.Renamed += OnDirectoryRenamed;
             watcher.Changed += OnDirectoryChanged;
+            watcher.Error += OnDirectoryWatcherError;
 
             _directoryWatcher = watcher;
             _watchedDirectory = targetDirectory;
@@ -703,24 +890,87 @@ public partial class WorkspaceWindow : WpfWindow
 
     private void OnDirectoryChanged(object sender, FileSystemEventArgs e)
     {
-        ScheduleWatcherRefresh();
+        if (_isCleanedUp)
+        {
+            return;
+        }
+
+        if (!_isVisibleState)
+        {
+            if (WorkspaceService.IsSupportedImageFile(e.FullPath))
+            {
+                _viewModel.MarkDirty();
+            }
+
+            return;
+        }
+
+        if (_watcherCoalescer.RegisterWatcherEvent(e.FullPath, e.ChangeType))
+        {
+            ScheduleWatcherRefresh();
+        }
     }
 
     private void OnDirectoryRenamed(object sender, RenamedEventArgs e)
     {
+        if (_isCleanedUp)
+        {
+            return;
+        }
+
+        if (!_isVisibleState)
+        {
+            if (WorkspaceService.IsSupportedImageFile(e.OldFullPath)
+                || WorkspaceService.IsSupportedImageFile(e.FullPath))
+            {
+                _viewModel.MarkDirty();
+            }
+
+            return;
+        }
+
+        if (_watcherCoalescer.RegisterWatcherRenamedEvent(e.OldFullPath, e.FullPath))
+        {
+            ScheduleWatcherRefresh();
+        }
+    }
+
+    private void OnDirectoryWatcherError(object sender, ErrorEventArgs e)
+    {
+        if (_isCleanedUp)
+        {
+            return;
+        }
+
+        if (!_isVisibleState)
+        {
+            _viewModel.MarkDirty();
+            return;
+        }
+
+        _watcherCoalescer.RegisterUnattributedChange();
         ScheduleWatcherRefresh();
+    }
+
+    private void OnViewModelLocalFileChanged(object? sender, WorkspaceFileChangeNotification e)
+    {
+        _watcherCoalescer.RecordSelfHandledPaths(e.FilePaths, e.ChangeTypes);
+        if (!_watcherCoalescer.HasPendingExternalChanges)
+        {
+            _watcherDebounceTimer.Stop();
+        }
     }
 
     private void ScheduleWatcherRefresh()
     {
-        if (_isCleanedUp || !IsVisible)
+        if (_isCleanedUp || !_isVisibleState)
         {
             return;
         }
 
         Dispatcher.BeginInvoke(() =>
         {
-            if (!_isCleanedUp && IsVisible)
+            if (!_isCleanedUp && IsVisible && _watcherCoalescer.HasPendingExternalChanges)
             {
                 _watcherDebounceTimer.Stop();
                 _watcherDebounceTimer.Start();
@@ -736,13 +986,20 @@ public partial class WorkspaceWindow : WpfWindow
             return;
         }
 
-        // インライン名前変更中はフォーカス維持のためリフレッシュを保留する
-        if (_viewModel.SelectedItem?.IsRenaming == true)
+        if (!_watcherCoalescer.HasPendingExternalChanges)
         {
             return;
         }
 
-        _viewModel.Refresh();
+        // インライン名前変更中はフォーカス維持のためリフレッシュを保留する
+        if (_viewModel.SelectedItem?.IsRenaming == true)
+        {
+            _viewModel.MarkDirty();
+            return;
+        }
+
+        _watcherCoalescer.ClearPendingChanges();
+        _ = RefreshWorkspaceSafelyAsync(forceFullRefresh: true);
     }
 
     private void DisposeDirectoryWatcher()
@@ -757,6 +1014,7 @@ public partial class WorkspaceWindow : WpfWindow
         _directoryWatcher.Deleted -= OnDirectoryChanged;
         _directoryWatcher.Renamed -= OnDirectoryRenamed;
         _directoryWatcher.Changed -= OnDirectoryChanged;
+        _directoryWatcher.Error -= OnDirectoryWatcherError;
         _directoryWatcher.Dispose();
         _directoryWatcher = null;
         _watchedDirectory = null;

@@ -39,6 +39,13 @@ public interface IWorkspaceService
     IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath);
 
     /// <summary>
+    /// 指定された単一画像ファイルから <see cref="WorkspaceItem"/> のメタデータを読み込みます。
+    /// </summary>
+    /// <param name="filePath">対象の画像ファイルパス。</param>
+    /// <returns>読み込みに成功した <see cref="WorkspaceItem"/>。対象外拡張子・非存在・アクセス不能時は <see langword="null"/>。</returns>
+    WorkspaceItem? TryLoadItem(string filePath);
+
+    /// <summary>
     /// 指定された履歴アイテムのファイル名（拡張子を除く部分）を安全に変更します。
     /// </summary>
     /// <param name="item">リネーム対象の履歴アイテム。</param>
@@ -81,6 +88,22 @@ public sealed partial class WorkspaceService : IWorkspaceService
     [GeneratedRegex(@"^(?<date>\d{8})_(?<time>\d{6})(?:_(?<title>.+))?$", RegexOptions.CultureInvariant)]
     private static partial Regex StandardFileNameRegex();
 
+    /// <summary>
+    /// 指定されたファイルパスがワークスペースでサポート対象の画像拡張子かを判定します。
+    /// </summary>
+    /// <param name="filePath">判定対象のファイルパス。</param>
+    /// <returns>サポート対象の画像ファイル拡張子であれば <see langword="true"/>。</returns>
+    public static bool IsSupportedImageFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return false;
+        }
+
+        string extension = Path.GetExtension(filePath);
+        return !string.IsNullOrEmpty(extension) && SupportedExtensions.Contains(extension);
+    }
+
     /// <inheritdoc />
     public IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath)
     {
@@ -95,7 +118,7 @@ public sealed partial class WorkspaceService : IWorkspaceService
             var directoryInfo = new DirectoryInfo(directoryPath);
             foreach (FileInfo file in directoryInfo.EnumerateFiles())
             {
-                if (!SupportedExtensions.Contains(file.Extension))
+                if (!IsSupportedImageFile(file.Name))
                 {
                     continue;
                 }
@@ -112,6 +135,30 @@ public sealed partial class WorkspaceService : IWorkspaceService
             .OrderByDescending(static item => item.CapturedAt)
             .ThenByDescending(static item => item.FileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    /// <inheritdoc />
+    public WorkspaceItem? TryLoadItem(string filePath)
+    {
+        if (!IsSupportedImageFile(filePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var file = new FileInfo(filePath);
+            if (!file.Exists)
+            {
+                return null;
+            }
+
+            return CreateWorkspaceItem(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />

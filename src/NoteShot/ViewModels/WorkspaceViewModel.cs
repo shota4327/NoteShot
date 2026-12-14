@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NoteShot.Models;
 using NoteShot.Services;
+using WpfApplication = System.Windows.Application;
 
 namespace NoteShot.ViewModels;
 
@@ -23,6 +25,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject
 
     private List<WorkspaceItem> _allItems = [];
     private List<WorkspaceItemViewModel> _visibleItems = [];
+    private int _dirtyVersion = 1;
+    private int _appliedVersion;
+    private int _fullRefreshId;
+    private string? _lastLoadedDirectory;
+    private DateOnly? _lastLoadedDate;
 
     [ObservableProperty]
     private WorkspaceItemViewModel? _selectedItem;
@@ -34,7 +41,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     private int _totalItemCount;
 
     [ObservableProperty]
-    private bool _isEmpty = true;
+    private bool _isEmpty;
 
     /// <summary>
     /// <see cref="WorkspaceViewModel"/> クラスの新しいインスタンスを初期化します。
@@ -75,6 +82,19 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public string CurrentSaveDirectory => _saveDirectoryResolver(_settingsAccessor());
 
     /// <summary>
+    /// 次回ワークスペース表示時または更新要求時に履歴一覧の再読み込みが必要かを取得します。
+    /// </summary>
+    public bool IsDirty =>
+        Volatile.Read(ref _dirtyVersion) != Volatile.Read(ref _appliedVersion)
+        || !string.Equals(_lastLoadedDirectory, CurrentSaveDirectory, StringComparison.OrdinalIgnoreCase)
+        || _lastLoadedDate != DateOnly.FromDateTime(_clock().LocalDateTime);
+
+    /// <summary>
+    /// ワークスペース自身のファイル操作や撮影保存反映をディレクトリ監視へ通知するときに発生します。
+    /// </summary>
+    public event EventHandler<WorkspaceFileChangeNotification>? LocalFileChanged;
+
+    /// <summary>
     /// ツールバー等から領域指定撮影の実行が要求されたときに発生します。
     /// </summary>
     public event EventHandler? CaptureRegionRequested;
@@ -90,17 +110,148 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public event EventHandler? OpenSettingsRequested;
 
     /// <summary>
+    /// 履歴が古い状態であることを記録し、次回表示時に再読み込みが行われるようにします。
+    /// </summary>
+    public void MarkDirty()
+    {
+        Interlocked.Increment(ref _dirtyVersion);
+    }
+
+    /// <summary>
+    /// 保持しているすべてのサムネイル画像参照を解放し、進行中の読み込みをキャンセルします。
+    /// </summary>
+    public void ReleaseAllThumbnails()
+    {
+        foreach (WorkspaceItemViewModel vm in _itemViewModels.Values)
+        {
+            vm.ReleaseThumbnail();
+        }
+    }
+
+    /// <summary>
     /// 保存先ディレクトリから最新の履歴を読み込み、一覧を再構築します。
     /// </summary>
     [RelayCommand]
     public void Refresh()
     {
-        string? previousSelectedPath = SelectedItem?.Item.FilePath;
+        int targetDirtyVersion = Volatile.Read(ref _dirtyVersion);
+        Interlocked.Increment(ref _fullRefreshId);
         string saveDirectory = CurrentSaveDirectory;
 
-        _allItems = [.. _workspaceService.LoadItems(saveDirectory)];
-        PruneStaleItemViewModels();
-        RebuildVisibleRows(previousSelectedPath);
+        IReadOnlyList<WorkspaceItem> loaded = _workspaceService.LoadItems(saveDirectory);
+        ApplyLoadedItems(loaded, saveDirectory, targetDirtyVersion);
+    }
+
+    /// <summary>
+    /// 保存先ディレクトリから最新の履歴をバックグラウンドで非同期読み込みし、一覧を再構築します。
+    /// </summary>
+    /// <param name="cancellationToken">キャンセルトークン。</param>
+    /// <returns>非同期リフレッシュの完了を表すタスク。</returns>
+    public async Task RefreshAsync(CancellationToken cancellationToken = default)
+    {
+        int targetDirtyVersion = Volatile.Read(ref _dirtyVersion);
+        int requestId = Interlocked.Increment(ref _fullRefreshId);
+        string saveDirectory = CurrentSaveDirectory;
+
+        IReadOnlyList<WorkspaceItem> loaded = await Task.Run(
+            () => _workspaceService.LoadItems(saveDirectory),
+            cancellationToken).ConfigureAwait(false);
+
+        await ExecuteOnUiThreadAsync(() =>
+        {
+            if (requestId == Volatile.Read(ref _fullRefreshId))
+            {
+                ApplyLoadedItems(loaded, saveDirectory, targetDirtyVersion);
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 履歴がダーティ状態の場合のみ非同期で再読み込みします。
+    /// </summary>
+    /// <param name="cancellationToken">キャンセルトークン。</param>
+    /// <returns>更新処理の完了を表すタスク。</returns>
+    public Task RefreshIfDirtyAsync(CancellationToken cancellationToken = default)
+    {
+        return IsDirty ? RefreshAsync(cancellationToken) : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 撮影完了通知を受け取り、ワークスペースの表示状態と設定に応じてダーティ化・差分反映・全件更新を実行します。
+    /// </summary>
+    /// <param name="savedFilePath">保存されたスクリーンショットのファイルパス。</param>
+    /// <param name="isWorkspaceVisible">ワークスペースウィンドウが現在表示中かどうか。</param>
+    /// <param name="cancellationToken">キャンセルトークン。</param>
+    /// <returns>一覧が更新された場合は <see langword="true"/>。</returns>
+    public async Task<bool> HandleCaptureCompletedAsync(
+        string? savedFilePath,
+        bool isWorkspaceVisible,
+        CancellationToken cancellationToken = default)
+    {
+        if (!isWorkspaceVisible)
+        {
+            MarkDirty();
+            return false;
+        }
+
+        AppSettings settings = _settingsAccessor();
+        bool requiresFullRefresh = settings.MaxHistoryCount is > 0
+            || settings.MaxHistoryDays is > 0
+            || IsDirty
+            || string.IsNullOrWhiteSpace(savedFilePath)
+            || !IsInCurrentSaveDirectory(savedFilePath);
+
+        if (requiresFullRefresh)
+        {
+            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(savedFilePath))
+            {
+                await ExecuteOnUiThreadAsync(() =>
+                    NotifyLocalFileChanged([savedFilePath], WatcherChangeTypes.Created | WatcherChangeTypes.Changed))
+                    .ConfigureAwait(false);
+            }
+
+            return true;
+        }
+
+        int baseFullRefreshId = Volatile.Read(ref _fullRefreshId);
+        WorkspaceItem? loadedItem = await Task.Run(
+            () => _workspaceService.TryLoadItem(savedFilePath!),
+            cancellationToken).ConfigureAwait(false);
+
+        bool needsFallbackRefresh = false;
+        bool updated = false;
+
+        await ExecuteOnUiThreadAsync(() =>
+        {
+            if (baseFullRefreshId != Volatile.Read(ref _fullRefreshId))
+            {
+                return;
+            }
+
+            if (loadedItem is null)
+            {
+                needsFallbackRefresh = true;
+                return;
+            }
+
+            NotifyLocalFileChanged([loadedItem.FilePath], WatcherChangeTypes.Created | WatcherChangeTypes.Changed);
+            if (_allItems.Any(existing => string.Equals(existing.CacheKey, loadedItem.CacheKey, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            ApplyCapturedItemIncremental(loadedItem);
+            updated = true;
+        }).ConfigureAwait(false);
+
+        if (needsFallbackRefresh)
+        {
+            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        return updated;
     }
 
     /// <summary>
@@ -204,7 +355,10 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         }
 
         _thumbnailLoader.Invalidate(oldPath);
-        _itemViewModels.Remove(oldCacheKey);
+        if (_itemViewModels.Remove(oldCacheKey, out WorkspaceItemViewModel? oldVm))
+        {
+            oldVm.ReleaseThumbnail();
+        }
 
         int index = _allItems.FindIndex(x => string.Equals(x.FilePath, oldPath, StringComparison.OrdinalIgnoreCase));
         if (index >= 0)
@@ -213,6 +367,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         }
 
         RebuildVisibleRows(result.RenamedItem.FilePath);
+        NotifyLocalFileChanged(
+            [oldPath, result.RenamedItem.FilePath],
+            WatcherChangeTypes.Renamed | WatcherChangeTypes.Created | WatcherChangeTypes.Deleted | WatcherChangeTypes.Changed);
     }
 
     /// <summary>
@@ -267,10 +424,15 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         }
 
         _thumbnailLoader.Invalidate(filePath);
-        _itemViewModels.Remove(item.Item.CacheKey);
+        if (_itemViewModels.Remove(item.Item.CacheKey, out WorkspaceItemViewModel? removedVm))
+        {
+            removedVm.ReleaseThumbnail();
+        }
+
         _allItems.RemoveAll(x => string.Equals(x.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
 
         RebuildVisibleRows(nextSelectionPath);
+        NotifyLocalFileChanged([filePath], WatcherChangeTypes.Deleted);
     }
 
     /// <summary>
@@ -411,8 +573,92 @@ public sealed partial class WorkspaceViewModel : ObservableObject
 
         foreach (string key in staleKeys)
         {
-            _itemViewModels.Remove(key);
+            if (_itemViewModels.Remove(key, out WorkspaceItemViewModel? staleVm))
+            {
+                staleVm.ReleaseThumbnail();
+            }
         }
+    }
+
+    private void ApplyLoadedItems(IReadOnlyList<WorkspaceItem> loaded, string saveDirectory, int targetDirtyVersion)
+    {
+        string? previousSelectedPath = SelectedItem?.Item.FilePath;
+        _allItems = [.. loaded];
+        PruneStaleItemViewModels();
+        RebuildVisibleRows(previousSelectedPath);
+        _lastLoadedDirectory = saveDirectory;
+        _lastLoadedDate = DateOnly.FromDateTime(_clock().LocalDateTime);
+        Volatile.Write(ref _appliedVersion, targetDirtyVersion);
+    }
+
+    private void ApplyCapturedItemIncremental(WorkspaceItem loadedItem)
+    {
+        _thumbnailLoader.Invalidate(loadedItem.FilePath);
+
+        for (int i = _allItems.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(_allItems[i].FilePath, loadedItem.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                string oldKey = _allItems[i].CacheKey;
+                if (_itemViewModels.Remove(oldKey, out WorkspaceItemViewModel? oldVm))
+                {
+                    oldVm.ReleaseThumbnail();
+                }
+
+                _allItems.RemoveAt(i);
+            }
+        }
+
+        int insertIndex = 0;
+        while (insertIndex < _allItems.Count && CompareItemsDescending(_allItems[insertIndex], loadedItem) <= 0)
+        {
+            insertIndex++;
+        }
+
+        _allItems.Insert(insertIndex, loadedItem);
+        RebuildVisibleRows(SelectedItem?.Item.FilePath);
+    }
+
+    private static int CompareItemsDescending(WorkspaceItem left, WorkspaceItem right)
+    {
+        int capturedComparison = right.CapturedAt.CompareTo(left.CapturedAt);
+        return capturedComparison != 0
+            ? capturedComparison
+            : StringComparer.OrdinalIgnoreCase.Compare(right.FileName, left.FileName);
+    }
+
+    private bool IsInCurrentSaveDirectory(string filePath)
+    {
+        try
+        {
+            string? fileDirectory = Path.GetDirectoryName(Path.GetFullPath(filePath));
+            string currentDirectory = Path.GetFullPath(CurrentSaveDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string? normalizedFileDirectory = fileDirectory?
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(normalizedFileDirectory, currentDirectory, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private void NotifyLocalFileChanged(IReadOnlyList<string> filePaths, WatcherChangeTypes changeTypes)
+    {
+        LocalFileChanged?.Invoke(this, new WorkspaceFileChangeNotification(filePaths, changeTypes));
+    }
+
+    private static async Task ExecuteOnUiThreadAsync(Action action)
+    {
+        Dispatcher? dispatcher = WpfApplication.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            await dispatcher.InvokeAsync(action);
+            return;
+        }
+
+        action();
     }
 
     private WorkspaceItemViewModel? ResolveTarget(WorkspaceItemViewModel? explicitTarget)

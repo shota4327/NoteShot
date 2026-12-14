@@ -386,7 +386,13 @@ public partial class App : System.Windows.Application
 
     private void OnCaptureCompleted(object? sender, CaptureResult e)
     {
-        Dispatcher.BeginInvoke(() => _workspaceViewModel?.Refresh());
+        if (_workspaceWindow is null || !_workspaceWindow.IsWorkspaceVisible)
+        {
+            _workspaceViewModel?.MarkDirty();
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() => _ = _workspaceWindow.HandleCaptureCompletedAsync(e.SavedFilePath));
     }
 
     private void SaveWorkspaceWindowBounds(WorkspaceWindowBounds bounds)
@@ -503,7 +509,14 @@ public partial class App : System.Windows.Application
         HotkeyRegistrationSummary? hotkeySummary = _hotkeyService?.RegisterFromSettings(updated.Hotkeys);
         _hotkeysReappliedOnSettingsSave = true;
 
-        _workspaceViewModel?.Refresh();
+        if (_workspaceWindow is not null)
+        {
+            _ = _workspaceWindow.RefreshOnSettingsChangedAsync();
+        }
+        else
+        {
+            _workspaceViewModel?.MarkDirty();
+        }
 
         string? warning = BuildHotkeyWarningMessage(hotkeySummary);
         return new SettingsApplyResult(true, null, warning);
