@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
@@ -315,11 +316,35 @@ public static class OverlaySelectionCalculator
             throw new ArgumentException("切り抜き対象領域がスナップショット画像範囲外です。", nameof(targetRegion));
         }
 
-        var cropped = new CroppedBitmap(
-            snapshot,
-            new Int32Rect(pixelCrop.X, pixelCrop.Y, pixelCrop.Width, pixelCrop.Height));
-        cropped.Freeze();
-        return cropped;
+        int bitsPerPixel = snapshot.Format.BitsPerPixel;
+        int stride = ((pixelCrop.Width * bitsPerPixel) + 7) / 8;
+        int requiredBytes = stride * pixelCrop.Height;
+        byte[] pixels = ArrayPool<byte>.Shared.Rent(requiredBytes);
+
+        try
+        {
+            snapshot.CopyPixels(
+                new Int32Rect(pixelCrop.X, pixelCrop.Y, pixelCrop.Width, pixelCrop.Height),
+                pixels,
+                stride,
+                0);
+
+            BitmapSource cropped = BitmapSource.Create(
+                pixelCrop.Width,
+                pixelCrop.Height,
+                snapshot.DpiX,
+                snapshot.DpiY,
+                snapshot.Format,
+                snapshot.Palette,
+                pixels,
+                stride);
+            cropped.Freeze();
+            return cropped;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
+        }
     }
 
     private static DetectedRegion? FindFrontmostTopLevelWindow(

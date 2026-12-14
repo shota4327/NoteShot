@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
@@ -25,7 +26,8 @@ public interface IQrCodeService
 public sealed class QrCodeService : IQrCodeService
 {
     private const int MinQrImageSize = 10;
-    private const int BytesPerBgraPixel = 4;
+    private const int BytesPer32BppPixel = 4;
+    private const int MaxAutoRotatePixelCount = 2_500_000;
 
     /// <inheritdoc />
     public QrCodeResult? Decode(BitmapSource image)
@@ -39,15 +41,9 @@ public sealed class QrCodeService : IQrCodeService
 
         try
         {
-            byte[] pixels = ExtractBgra32Pixels(image);
-            var luminanceSource = new RGBLuminanceSource(
-                pixels,
-                image.PixelWidth,
-                image.PixelHeight,
-                RGBLuminanceSource.BitmapFormat.BGRA32);
-
-            BarcodeReaderGeneric reader = CreateQrReader();
-            Result? decoded = reader.Decode(luminanceSource);
+            (BitmapSource source, RGBLuminanceSource.BitmapFormat bitmapFormat) = PrepareSourceBitmap(image);
+            RGBLuminanceSource luminanceSource = CreateLuminanceSource(source, bitmapFormat);
+            Result? decoded = DecodeWithStagedFallback(luminanceSource, source.PixelWidth, source.PixelHeight);
             string? text = decoded?.Text;
 
             if (string.IsNullOrWhiteSpace(text))
@@ -97,28 +93,90 @@ public sealed class QrCodeService : IQrCodeService
         return true;
     }
 
-    private static byte[] ExtractBgra32Pixels(BitmapSource image)
+    internal static bool RequiresFormatConversion(PixelFormat format)
     {
-        BitmapSource bgraImage = image.Format == PixelFormats.Bgra32
-            ? image
-            : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-
-        int stride = bgraImage.PixelWidth * BytesPerBgraPixel;
-        byte[] pixels = new byte[stride * bgraImage.PixelHeight];
-        bgraImage.CopyPixels(pixels, stride, 0);
-        return pixels;
+        return format != PixelFormats.Bgr32 && format != PixelFormats.Bgra32;
     }
 
-    private static BarcodeReaderGeneric CreateQrReader()
+    private static (BitmapSource Source, RGBLuminanceSource.BitmapFormat BitmapFormat) PrepareSourceBitmap(
+        BitmapSource image)
+    {
+        if (image.Format == PixelFormats.Bgr32)
+        {
+            return (image, RGBLuminanceSource.BitmapFormat.BGR32);
+        }
+
+        if (image.Format == PixelFormats.Bgra32)
+        {
+            return (image, RGBLuminanceSource.BitmapFormat.BGRA32);
+        }
+
+        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        return (converted, RGBLuminanceSource.BitmapFormat.BGRA32);
+    }
+
+    private static RGBLuminanceSource CreateLuminanceSource(
+        BitmapSource source,
+        RGBLuminanceSource.BitmapFormat bitmapFormat)
+    {
+        int width = source.PixelWidth;
+        int height = source.PixelHeight;
+        int stride = width * BytesPer32BppPixel;
+        int requiredBytes = stride * height;
+        byte[] pixels = ArrayPool<byte>.Shared.Rent(requiredBytes);
+
+        try
+        {
+            source.CopyPixels(pixels, stride, 0);
+            return new RGBLuminanceSource(pixels, width, height, bitmapFormat);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
+        }
+    }
+
+    private static Result? DecodeWithStagedFallback(
+        RGBLuminanceSource luminanceSource,
+        int width,
+        int height)
+    {
+        // Stage 1: 通常向きの高速スキャン
+        Result? decoded = CreateQrReader(autoRotate: false, tryHarder: false, tryInverted: false)
+            .Decode(luminanceSource);
+        if (decoded is not null && !string.IsNullOrWhiteSpace(decoded.Text))
+        {
+            return decoded;
+        }
+
+        // Stage 2: ダークテーマ等の白黒反転 QR 向け高速スキャン
+        if (luminanceSource.InversionSupported)
+        {
+            LuminanceSource invertedSource = luminanceSource.invert();
+            Result? invertedDecoded = CreateQrReader(autoRotate: false, tryHarder: false, tryInverted: false)
+                .Decode(invertedSource);
+            if (invertedDecoded is not null && !string.IsNullOrWhiteSpace(invertedDecoded.Text))
+            {
+                return invertedDecoded;
+            }
+        }
+
+        // Stage 3: 未検出時のみ高負荷フォールバック（大画像では 4 方向回転スキャンを抑制）
+        bool allowAutoRotate = (long)width * height <= MaxAutoRotatePixelCount;
+        return CreateQrReader(autoRotate: allowAutoRotate, tryHarder: true, tryInverted: allowAutoRotate)
+            .Decode(luminanceSource);
+    }
+
+    private static BarcodeReaderGeneric CreateQrReader(bool autoRotate, bool tryHarder, bool tryInverted)
     {
         return new BarcodeReaderGeneric
         {
-            AutoRotate = true,
+            AutoRotate = autoRotate,
             Options = new DecodingOptions
             {
                 PossibleFormats = [BarcodeFormat.QR_CODE],
-                TryHarder = true,
-                TryInverted = true
+                TryHarder = tryHarder,
+                TryInverted = tryInverted
             }
         };
     }

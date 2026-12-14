@@ -85,6 +85,39 @@ public sealed class QrCodeServiceTests
     }
 
     /// <summary>
+    /// <see cref="PixelFormats.Bgr32"/> の QR コード画像がフォーマット変換なしで正しくデコードできることを検証します。
+    /// </summary>
+    [Fact]
+    public void Decode_Bgr32BitmapFormat_DecodesDirectlyWithoutConversion()
+    {
+        const string expectedUrl = "https://example.com/bgr32-direct";
+        BitmapSource bgra = CreateQrBitmap(expectedUrl);
+        int stride = bgra.PixelWidth * 4;
+        byte[] pixels = new byte[stride * bgra.PixelHeight];
+        bgra.CopyPixels(pixels, stride, 0);
+
+        BitmapSource bgr32 = BitmapSource.Create(
+            bgra.PixelWidth,
+            bgra.PixelHeight,
+            96,
+            96,
+            PixelFormats.Bgr32,
+            null,
+            pixels,
+            stride);
+        bgr32.Freeze();
+
+        QrCodeResult? result = _service.Decode(bgr32);
+
+        Assert.False(QrCodeService.RequiresFormatConversion(PixelFormats.Bgr32));
+        Assert.False(QrCodeService.RequiresFormatConversion(PixelFormats.Bgra32));
+        Assert.True(QrCodeService.RequiresFormatConversion(PixelFormats.Bgr24));
+        Assert.NotNull(result);
+        Assert.Equal(expectedUrl, result.Text);
+        Assert.True(result.IsUrl);
+    }
+
+    /// <summary>
     /// QR コードを含まない単色画像を渡した場合に <see langword="null"/> を返すことを検証します。
     /// </summary>
     [Fact]
