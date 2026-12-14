@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
@@ -154,6 +155,44 @@ public sealed class OverlaySelectionCalculatorTests
         Assert.Equal(0, croppedPixels[1]);
         Assert.Equal(255, croppedPixels[2]);
         Assert.Equal(255, croppedPixels[3]);
+    }
+
+    /// <summary>
+    /// 切り抜き後の画像が <see cref="CroppedBitmap"/> ではなく独立した <see cref="BitmapSource"/> であり、
+    /// 元の全画面スナップショットへの参照を保持しないことを検証します。
+    /// </summary>
+    [Fact]
+    public void CropFromSnapshot_DetachesSourceSnapshotReference()
+    {
+        (BitmapSource cropped, WeakReference<BitmapSource> snapshotRef) = CropWithWeakSnapshotReference();
+
+        Assert.IsNotType<CroppedBitmap>(cropped);
+        Assert.True(cropped.IsFrozen);
+        Assert.Equal(20, cropped.PixelWidth);
+        Assert.Equal(20, cropped.PixelHeight);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(snapshotRef.TryGetTarget(out _));
+        GC.KeepAlive(cropped);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (BitmapSource Cropped, WeakReference<BitmapSource> SnapshotRef) CropWithWeakSnapshotReference()
+    {
+        var virtualBounds = new PixelRect(0, 0, 100, 100);
+        byte[] pixels = new byte[100 * 100 * 4];
+        BitmapSource snapshot = BitmapSource.Create(100, 100, 96, 96, PixelFormats.Bgra32, null, pixels, 100 * 4);
+        snapshot.Freeze();
+
+        BitmapSource cropped = OverlaySelectionCalculator.CropFromSnapshot(
+            snapshot,
+            virtualBounds,
+            new PixelRect(10, 10, 20, 20));
+
+        return (cropped, new WeakReference<BitmapSource>(snapshot));
     }
 
     /// <summary>

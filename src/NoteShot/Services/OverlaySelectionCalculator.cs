@@ -315,9 +315,29 @@ public static class OverlaySelectionCalculator
             throw new ArgumentException("切り抜き対象領域がスナップショット画像範囲外です。", nameof(targetRegion));
         }
 
-        var cropped = new CroppedBitmap(
-            snapshot,
-            new Int32Rect(pixelCrop.X, pixelCrop.Y, pixelCrop.Width, pixelCrop.Height));
+        var cropped = new WriteableBitmap(
+            pixelCrop.Width,
+            pixelCrop.Height,
+            snapshot.DpiX,
+            snapshot.DpiY,
+            snapshot.Format,
+            snapshot.Palette);
+        cropped.Lock();
+
+        try
+        {
+            snapshot.CopyPixels(
+                new Int32Rect(pixelCrop.X, pixelCrop.Y, pixelCrop.Width, pixelCrop.Height),
+                cropped.BackBuffer,
+                cropped.BackBufferStride * pixelCrop.Height,
+                cropped.BackBufferStride);
+            cropped.AddDirtyRect(new Int32Rect(0, 0, pixelCrop.Width, pixelCrop.Height));
+        }
+        finally
+        {
+            cropped.Unlock();
+        }
+
         cropped.Freeze();
         return cropped;
     }

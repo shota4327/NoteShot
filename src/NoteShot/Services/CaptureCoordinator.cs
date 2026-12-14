@@ -22,6 +22,7 @@ public sealed class CaptureCoordinator
     private readonly LastCaptureRegionStore _lastRegionStore;
     private readonly IShutterSoundService? _shutterSoundService;
     private readonly Func<PixelRect>? _virtualScreenBoundsProvider;
+    private volatile CaptureSummary? _lastCaptureSummary;
 
     /// <summary>
     /// <see cref="CaptureCoordinator"/> クラスの新しいインスタンスを初期化します。
@@ -69,9 +70,9 @@ public sealed class CaptureCoordinator
     public event EventHandler<CaptureResult>? CaptureCompleted;
 
     /// <summary>
-    /// 直近で成功したキャプチャ結果を取得します。
+    /// 直近で成功したキャプチャ結果の軽量メタデータを取得します。
     /// </summary>
-    public CaptureResult? LastCaptureResult { get; private set; }
+    public CaptureSummary? LastCaptureSummary => _lastCaptureSummary;
 
     /// <summary>
     /// 直近で記憶されている前回撮影領域を取得します。
@@ -79,7 +80,7 @@ public sealed class CaptureCoordinator
     public PixelRect? LastCapturedRegion => _lastRegionStore.LastRegion;
 
     /// <summary>
-    /// 指定されたモードで画面を撮影し、設定に従って自動保存・QRコード解析・クリップボードコピー・通知を実行します。
+    /// 指定されたモードで画面を撮影し、設定に従って自動保存・QRコード解析・クリップボードコピー・通知を同期実行します。
     /// </summary>
     /// <param name="mode">実行するキャプチャモード。</param>
     /// <param name="settings">参照するアプリケーション設定。</param>
@@ -88,6 +89,38 @@ public sealed class CaptureCoordinator
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        CaptureResult? captured = CaptureAndPrepare(mode, settings);
+        return captured is null
+            ? null
+            : ProcessCapturedResult(captured, settings);
+    }
+
+    /// <summary>
+    /// 指定されたモードで画面を撮影し、自動保存・QRコード解析・履歴整理等の後処理をバックグラウンドで非同期実行します。
+    /// </summary>
+    /// <param name="mode">実行するキャプチャモード。</param>
+    /// <param name="settings">参照するアプリケーション設定。</param>
+    /// <param name="cancellationToken">非同期後処理のキャンセルトークン。</param>
+    /// <returns>処理完了後のキャプチャ結果。対象外モードまたは撮影キャンセル時は <see langword="null"/>。</returns>
+    public async Task<CaptureResult?> ExecuteCaptureAsync(
+        CaptureMode mode,
+        AppSettings settings,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        CaptureResult? captured = CaptureAndPrepare(mode, settings);
+        if (captured is null)
+        {
+            return null;
+        }
+
+        return await Task.Run(() => ProcessCapturedResult(captured, settings), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private CaptureResult? CaptureAndPrepare(CaptureMode mode, AppSettings settings)
+    {
         CaptureResult? captured = CaptureByMode(mode, settings);
         if (captured is null)
         {
@@ -100,7 +133,11 @@ public sealed class CaptureCoordinator
         }
 
         _lastRegionStore.Update(captured.Bounds);
+        return captured;
+    }
 
+    private CaptureResult ProcessCapturedResult(CaptureResult captured, AppSettings settings)
+    {
         string savedFilePath = _saveService.Save(
             captured.Image,
             settings,
@@ -121,7 +158,7 @@ public sealed class CaptureCoordinator
             QrCodeCopiedToClipboard = qrCodeCopied
         };
 
-        LastCaptureResult = completedResult;
+        _lastCaptureSummary = CaptureSummary.FromResult(completedResult);
 
         PruneHistoryIfConfigured(savedFilePath, settings);
 

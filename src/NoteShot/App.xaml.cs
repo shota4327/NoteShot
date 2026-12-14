@@ -50,9 +50,9 @@ public partial class App : System.Windows.Application
     public CaptureMode? LastTriggeredCaptureMode { get; private set; }
 
     /// <summary>
-    /// 直近で完了したキャプチャ結果を取得します。
+    /// 直近で完了したキャプチャ結果の軽量メタデータを取得します。
     /// </summary>
-    public CaptureResult? LastCaptureResult => _captureCoordinator?.LastCaptureResult;
+    public CaptureSummary? LastCaptureSummary => _captureCoordinator?.LastCaptureSummary;
 
     /// <inheritdoc />
     protected override void OnStartup(StartupEventArgs e)
@@ -277,7 +277,7 @@ public partial class App : System.Windows.Application
         {
             _delayedCaptureService?.StartOrCancel(
                 CurrentSettings.DelaySeconds,
-                () => ExecuteCaptureSafely(CaptureMode.Region));
+                () => _ = ExecuteCaptureSafelyAsync(CaptureMode.Region));
             return;
         }
 
@@ -287,18 +287,23 @@ public partial class App : System.Windows.Application
             or CaptureMode.LastRegion)
         {
             _delayedCaptureService?.Cancel();
-            ExecuteCaptureSafely(e.Mode);
+            _ = ExecuteCaptureSafelyAsync(e.Mode);
             return;
         }
 
         Debug.WriteLine($"Hotkey triggered: Mode={e.Mode}, Gesture={e.Gesture}, ViaHook={e.ViaLowLevelHook}");
     }
 
-    private void ExecuteCaptureSafely(CaptureMode mode)
+    private async Task ExecuteCaptureSafelyAsync(CaptureMode mode)
     {
         try
         {
-            CaptureResult? result = _captureCoordinator?.ExecuteCapture(mode, CurrentSettings);
+            if (_captureCoordinator is null)
+            {
+                return;
+            }
+
+            CaptureResult? result = await _captureCoordinator.ExecuteCaptureAsync(mode, CurrentSettings);
             Debug.WriteLine($"Capture completed: Mode={mode}, SavedPath={result?.SavedFilePath}, Copied={result?.CopiedToClipboard}");
         }
         catch (Exception ex)
@@ -316,7 +321,7 @@ public partial class App : System.Windows.Application
             () =>
             {
                 _delayedCaptureService?.Cancel();
-                ExecuteCaptureSafely(CaptureMode.Region);
+                _ = ExecuteCaptureSafelyAsync(CaptureMode.Region);
             });
     }
 
@@ -327,7 +332,7 @@ public partial class App : System.Windows.Application
             () =>
             {
                 _delayedCaptureService?.Cancel();
-                ExecuteCaptureSafely(CaptureMode.LastRegion);
+                _ = ExecuteCaptureSafelyAsync(CaptureMode.LastRegion);
             });
     }
 
@@ -351,7 +356,7 @@ public partial class App : System.Windows.Application
             () =>
             {
                 _delayedCaptureService?.Cancel();
-                ExecuteCaptureSafely(CaptureMode.Region);
+                _ = ExecuteCaptureSafelyAsync(CaptureMode.Region);
             });
     }
 
@@ -376,7 +381,7 @@ public partial class App : System.Windows.Application
     {
         _delayedCaptureService?.Start(
             delaySeconds,
-            () => ExecuteCaptureSafely(CaptureMode.Region));
+            () => _ = ExecuteCaptureSafelyAsync(CaptureMode.Region));
     }
 
     private void OnCaptureCompleted(object? sender, CaptureResult e)

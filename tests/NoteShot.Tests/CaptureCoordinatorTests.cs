@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NoteShot.Models;
@@ -44,7 +45,7 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(1, clipboardService.CallCount);
         Assert.Equal(@"C:\Captures\test.png", result.SavedFilePath);
         Assert.True(result.CopiedToClipboard);
-        Assert.Equal(result, coordinator.LastCaptureResult);
+        Assert.Equal(CaptureSummary.FromResult(result), coordinator.LastCaptureSummary);
     }
 
     /// <summary>
@@ -104,7 +105,7 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(0, clipboardService.CallCount);
         Assert.Equal(0, clipboardService.SetTextCallCount);
         Assert.Equal(0, notificationService.CallCount);
-        Assert.Null(coordinator.LastCaptureResult);
+        Assert.Null(coordinator.LastCaptureSummary);
     }
 
     /// <summary>
@@ -181,7 +182,7 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(1, clipboardService.CallCount);
         Assert.Equal(@"C:\Captures\region.png", result.SavedFilePath);
         Assert.True(result.CopiedToClipboard);
-        Assert.Equal(result, coordinator.LastCaptureResult);
+        Assert.Equal(CaptureSummary.FromResult(result), coordinator.LastCaptureSummary);
     }
 
     /// <summary>
@@ -202,7 +203,7 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(1, regionService.CallCount);
         Assert.Equal(0, saveService.CallCount);
         Assert.Equal(0, clipboardService.CallCount);
-        Assert.Null(coordinator.LastCaptureResult);
+        Assert.Null(coordinator.LastCaptureSummary);
     }
 
     /// <summary>
@@ -479,6 +480,132 @@ public sealed class CaptureCoordinatorTests
         Assert.Equal(1, shutterService.PlayCallCount);
     }
 
+    /// <summary>
+    /// 撮影完了後に <see cref="CaptureCoordinator.LastCaptureSummary"/> が元画像への強参照を保持せず GC 回収可能であることを検証します。
+    /// </summary>
+    [Fact]
+    public void ExecuteCapture_LastCaptureSummaryDoesNotRetainBitmapReference()
+    {
+        var captureService = new FakeCaptureService();
+        var saveService = new FakeSaveService(@"C:\Captures\summary.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var coordinator = new CaptureCoordinator(captureService, saveService, clipboardService);
+
+        WeakReference<BitmapSource> imageRef = ExecuteWithWeakBitmapReference(coordinator, captureService);
+
+        Assert.NotNull(coordinator.LastCaptureSummary);
+        Assert.Equal(@"C:\Captures\summary.png", coordinator.LastCaptureSummary.SavedFilePath);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(imageRef.TryGetTarget(out _));
+        GC.KeepAlive(coordinator);
+    }
+
+    /// <summary>
+    /// <see cref="CaptureCoordinator.ExecuteCaptureAsync"/> が保存・QR 解析・履歴整理をバックグラウンドスレッドで非同期実行することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCaptureAsync_RunsPostProcessingOnBackgroundThreadAndUpdatesSummary()
+    {
+        BitmapSource image = CreateDummyBitmap();
+        var captureService = new FakeCaptureService
+        {
+            FullScreenResult = new CaptureResult(
+                image,
+                new PixelRect(0, 0, 1920, 1080),
+                CaptureMode.FullScreen,
+                "FullScreen",
+                new DateTimeOffset(2026, 12, 14, 11, 30, 0, TimeSpan.FromHours(9)))
+        };
+        var saveService = new FakeSaveService(@"C:\Captures\async.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var qrResult = new QrCodeResult("https://example.com/async", IsUrl: true, new Uri("https://example.com/async"));
+        var qrService = new FakeQrCodeService(qrResult);
+        var notificationService = new FakeNotificationService();
+        var workspaceService = new FakeWorkspaceService();
+        var coordinator = new CaptureCoordinator(
+            captureService,
+            saveService,
+            clipboardService,
+            qrCodeService: qrService,
+            notificationService: notificationService,
+            workspaceService: workspaceService,
+            saveDirectoryResolver: _ => @"C:\Captures");
+        var settings = new AppSettings
+        {
+            EnableQrAutoRead = true,
+            ShowCompletionNotification = true,
+            MaxHistoryCount = 20
+        };
+
+        CaptureResult? eventResult = null;
+        coordinator.CaptureCompleted += (_, r) => eventResult = r;
+
+        int callerThreadId = Environment.CurrentManagedThreadId;
+        CaptureResult? result = await coordinator.ExecuteCaptureAsync(CaptureMode.FullScreen, settings);
+
+        Assert.NotNull(result);
+        Assert.Equal(@"C:\Captures\async.png", result.SavedFilePath);
+        Assert.True(result.QrCodeCopiedToClipboard);
+        Assert.Equal(CaptureSummary.FromResult(result), coordinator.LastCaptureSummary);
+        Assert.Equal(result, eventResult);
+        Assert.Equal(1, notificationService.CallCount);
+        Assert.Equal(1, workspaceService.PruneCallCount);
+        Assert.True(saveService.ExecutedOnThreadPool);
+        Assert.True(qrService.ExecutedOnThreadPool);
+        Assert.True(workspaceService.ExecutedOnThreadPool);
+        Assert.NotEqual(callerThreadId, saveService.LastThreadId);
+    }
+
+    /// <summary>
+    /// <see cref="CaptureCoordinator.ExecuteCaptureAsync"/> で撮影キャンセル時は後処理を実行せず <see langword="null"/> を返すことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCaptureAsync_WhenCaptureCancelled_ReturnsNullWithoutSideEffects()
+    {
+        var captureService = new FakeCaptureService();
+        var saveService = new FakeSaveService(@"C:\Captures\unused.png");
+        var clipboardService = new FakeClipboardService(returnSuccess: true);
+        var regionService = new FakeRegionSelectionService(result: null);
+        var coordinator = new CaptureCoordinator(captureService, saveService, clipboardService, regionService);
+
+        CaptureResult? result = await coordinator.ExecuteCaptureAsync(CaptureMode.Region, AppSettings.CreateDefault());
+
+        Assert.Null(result);
+        Assert.Equal(0, saveService.CallCount);
+        Assert.Equal(0, clipboardService.CallCount);
+        Assert.Null(coordinator.LastCaptureSummary);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<BitmapSource> ExecuteWithWeakBitmapReference(
+        CaptureCoordinator coordinator,
+        FakeCaptureService captureService)
+    {
+        BitmapSource image = CreateDummyBitmap();
+        captureService.FullScreenResult = new CaptureResult(
+            image,
+            new PixelRect(0, 0, 1280, 720),
+            CaptureMode.FullScreen,
+            "FullScreen",
+            new DateTimeOffset(2026, 12, 14, 11, 30, 0, TimeSpan.FromHours(9)));
+
+        coordinator.ExecuteCapture(
+            CaptureMode.FullScreen,
+            new AppSettings
+            {
+                CopyImageToClipboard = false,
+                EnableQrAutoRead = false,
+                ShowCompletionNotification = false
+            });
+
+        captureService.FullScreenResult = null;
+        return new WeakReference<BitmapSource>(image);
+    }
+
     private static BitmapSource CreateDummyBitmap()
     {
         byte[] pixels = [255, 255, 255, 255];
@@ -493,7 +620,7 @@ public sealed class CaptureCoordinatorTests
         public bool LastIncludeMouseCursor { get; private set; }
         public int CaptureRegionCallCount { get; private set; }
         public PixelRect? LastCaptureRegionArgument { get; private set; }
-        public CaptureResult? FullScreenResult { get; init; }
+        public CaptureResult? FullScreenResult { get; set; }
         public CaptureResult? ActiveWindowResult { get; init; }
 
         public BitmapSource CaptureRegion(PixelRect region, bool includeMouseCursor = false)
@@ -524,11 +651,15 @@ public sealed class CaptureCoordinatorTests
     {
         public int CallCount { get; private set; }
         public string? LastTitle { get; private set; }
+        public bool ExecutedOnThreadPool { get; private set; }
+        public int LastThreadId { get; private set; }
 
         public string Save(BitmapSource image, AppSettings settings, DateTimeOffset capturedAt, string? windowTitle = null)
         {
             CallCount++;
             LastTitle = windowTitle;
+            ExecutedOnThreadPool = Thread.CurrentThread.IsThreadPoolThread;
+            LastThreadId = Environment.CurrentManagedThreadId;
             return outputPath;
         }
     }
@@ -559,6 +690,7 @@ public sealed class CaptureCoordinatorTests
     {
         public int PruneCallCount { get; private set; }
         public string? LastPrunedDirectory { get; private set; }
+        public bool ExecutedOnThreadPool { get; private set; }
 
         public IReadOnlyList<WorkspaceItem> LoadItems(string directoryPath) => [];
 
@@ -571,6 +703,7 @@ public sealed class CaptureCoordinatorTests
         {
             PruneCallCount++;
             LastPrunedDirectory = directoryPath;
+            ExecutedOnThreadPool = Thread.CurrentThread.IsThreadPoolThread;
             return new WorkspacePruneResult(0, []);
         }
     }
@@ -578,10 +711,12 @@ public sealed class CaptureCoordinatorTests
     private sealed class FakeQrCodeService(QrCodeResult? result) : IQrCodeService
     {
         public int CallCount { get; private set; }
+        public bool ExecutedOnThreadPool { get; private set; }
 
         public QrCodeResult? Decode(BitmapSource image)
         {
             CallCount++;
+            ExecutedOnThreadPool = Thread.CurrentThread.IsThreadPoolThread;
             return result;
         }
     }
