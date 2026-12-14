@@ -184,4 +184,131 @@ public sealed class CaptureOverlayViewModelTests
         Assert.Equal(new PixelRect(100, 100, 800, 600), vm.ConfirmedRegion);
         Assert.Equal("Explorer", vm.ConfirmedWindowTitle);
     }
+
+    /// <summary>
+    /// 通常ドラッグおよび逆方向ドラッグ中に Space 平行移動を行うとサイズを保ったまま移動し、
+    /// 解放後も元の枠を基準に滑らかにサイズ変更を継続できることを検証します。
+    /// </summary>
+    [Fact]
+    public void SelectionPan_NormalAndReverseDrag_PreservesSizeAndResumesResizingSmoothly()
+    {
+        var vm = new CaptureOverlayViewModel(DefaultVirtualBounds, CreateDefaultMonitors());
+
+        // 通常方向ドラッグ (100, 100) -> (199, 199): 100x100
+        vm.BeginPointerPress(100, 100);
+        vm.UpdatePointerPosition(199, 199);
+        Assert.Equal(new PixelRect(100, 100, 100, 100), vm.SelectionRect);
+        Assert.Equal("任意範囲", vm.HudTitle);
+
+        Assert.True(vm.BeginSelectionPan());
+        Assert.True(vm.IsPanningSelection);
+        Assert.Equal("任意範囲 (移動中)", vm.HudTitle);
+
+        vm.UpdatePointerPosition(249, 229);
+        Assert.Equal(new PixelRect(150, 130, 100, 100), vm.SelectionRect);
+
+        // Space 解放後は新しい基準位置からリサイズ継続できる
+        vm.EndSelectionPan();
+        Assert.False(vm.IsPanningSelection);
+        Assert.Equal("任意範囲", vm.HudTitle);
+
+        vm.UpdatePointerPosition(269, 249);
+        Assert.Equal(new PixelRect(150, 130, 120, 120), vm.SelectionRect);
+
+        // 右クリックで初期化し、逆方向ドラッグ (400, 350) -> (301, 251) でも同様に平行移動・リサイズできる
+        vm.HandleRightClick();
+        vm.BeginPointerPress(400, 350);
+        vm.UpdatePointerPosition(301, 251);
+        Assert.Equal(new PixelRect(301, 251, 100, 100), vm.SelectionRect);
+
+        Assert.True(vm.BeginSelectionPan());
+        vm.UpdatePointerPosition(261, 211);
+        Assert.Equal(new PixelRect(261, 211, 100, 100), vm.SelectionRect);
+
+        vm.EndSelectionPan();
+        vm.UpdatePointerPosition(251, 201);
+        Assert.Equal(new PixelRect(251, 201, 110, 110), vm.SelectionRect);
+    }
+
+    /// <summary>
+    /// 負座標を含む仮想デスクトップ境界を超えて平行移動しようとしても、サイズを縮めずに境界内へ安全にクランプされることを検証します。
+    /// </summary>
+    [Fact]
+    public void SelectionPan_ClampsSafelyWithinNegativeVirtualBounds_WithoutShrinkingSize()
+    {
+        var negativeBounds = new PixelRect(-1920, -200, 3840, 1400);
+        var monitors = new List<MonitorInfo>
+        {
+            new(new PixelRect(-1920, -200, 1920, 1080), new PixelRect(-1920, -200, 1920, 1040), 96, 96, IsPrimary: false),
+            new(new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, IsPrimary: true)
+        };
+        var vm = new CaptureOverlayViewModel(negativeBounds, monitors);
+
+        vm.BeginPointerPress(-1800, -100);
+        vm.UpdatePointerPosition(-1601, 99);
+        Assert.Equal(new PixelRect(-1800, -100, 200, 200), vm.SelectionRect);
+
+        Assert.True(vm.BeginSelectionPan());
+        vm.UpdatePointerPosition(-2500, -600);
+        Assert.Equal(new PixelRect(-1920, -200, 200, 200), vm.SelectionRect);
+
+        // 右下端を超えて移動した場合も 200x200 のサイズを維持してクランプされる
+        vm.UpdatePointerPosition(5000, 5000);
+        Assert.Equal(new PixelRect(1720, 1000, 200, 200), vm.SelectionRect);
+    }
+
+    /// <summary>
+    /// 平行移動中に左マウスボタンを解放した場合、最終移動差分を適用したうえで選択が確定されることを検証します。
+    /// </summary>
+    [Fact]
+    public void SelectionPan_LeftButtonReleaseWhilePanning_AppliesFinalDeltaAndConfirms()
+    {
+        var vm = new CaptureOverlayViewModel(DefaultVirtualBounds, CreateDefaultMonitors());
+        bool closed = false;
+        vm.CloseRequested += (_, _) => closed = true;
+
+        vm.BeginPointerPress(100, 100);
+        vm.UpdatePointerPosition(199, 199);
+        Assert.True(vm.BeginSelectionPan());
+
+        vm.CompletePointerRelease(219, 209);
+
+        Assert.True(closed);
+        Assert.False(vm.IsPanningSelection);
+        Assert.Equal(new PixelRect(120, 110, 100, 100), vm.ConfirmedRegion);
+        Assert.Equal("Region", vm.ConfirmedWindowTitle);
+    }
+
+    /// <summary>
+    /// ドラッグ以外の状態では平行移動を開始できず、右クリックおよびキャンセルで平行移動状態が確実に解除されることを検証します。
+    /// </summary>
+    [Fact]
+    public void SelectionPan_IgnoredOutsideDraggingAndResetOnRightClickOrCancel()
+    {
+        var vm = new CaptureOverlayViewModel(DefaultVirtualBounds, CreateDefaultMonitors());
+
+        // Hovering 中は無視される
+        Assert.False(vm.BeginSelectionPan());
+        Assert.False(vm.IsPanningSelection);
+
+        // PendingDrag 中も無視される
+        vm.BeginPointerPress(100, 100);
+        Assert.False(vm.BeginSelectionPan());
+        Assert.False(vm.IsPanningSelection);
+
+        // Dragging 中に開始後、右クリックで解除される
+        vm.UpdatePointerPosition(180, 180);
+        Assert.True(vm.BeginSelectionPan());
+        Assert.True(vm.IsPanningSelection);
+        vm.HandleRightClick();
+        Assert.False(vm.IsPanningSelection);
+
+        // 再度 Dragging 中に開始後、Cancel で解除される
+        vm.BeginPointerPress(100, 100);
+        vm.UpdatePointerPosition(180, 180);
+        Assert.True(vm.BeginSelectionPan());
+        vm.Cancel();
+        Assert.False(vm.IsPanningSelection);
+        Assert.True(vm.IsCancelled);
+    }
 }

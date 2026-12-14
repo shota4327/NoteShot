@@ -55,12 +55,11 @@ public sealed class MagnifierImageBuilder
     public WriteableBitmap MagnifierBitmap { get; }
 
     /// <summary>
-    /// 指定されたカーソル物理座標を中心にルーペ画像を更新し、中心ピクセルの 16 進カラー表記（<c>#RRGGBB</c>）を返します。
+    /// 指定されたカーソル物理座標を中心にルーペ画像をゼロ割り当てで更新します。
     /// </summary>
     /// <param name="cursorPhysicalX">カーソルの物理 X 座標。</param>
     /// <param name="cursorPhysicalY">カーソルの物理 Y 座標。</param>
-    /// <returns>中心ピクセルの色を表す <c>#RRGGBB</c> 文字列。</returns>
-    public string Update(int cursorPhysicalX, int cursorPhysicalY)
+    public void Update(int cursorPhysicalX, int cursorPhysicalY)
     {
         FillPaddingBackground();
 
@@ -85,8 +84,6 @@ public sealed class MagnifierImageBuilder
             _patchBuffer,
             PatchStride,
             0);
-
-        return ReadCenterPixelHex();
     }
 
     private void CopyIntersectionPixels(int desiredLeft, int desiredTop, PixelRect intersection)
@@ -132,15 +129,6 @@ public sealed class MagnifierImageBuilder
             _patchBuffer[i + 2] = PaddingGray;
             _patchBuffer[i + 3] = 0xFF;
         }
-    }
-
-    private string ReadCenterPixelHex()
-    {
-        int centerOffset = (HalfPatch * PatchStride) + (HalfPatch * BytesPerPixel);
-        byte b = _patchBuffer[centerOffset];
-        byte g = _patchBuffer[centerOffset + 1];
-        byte r = _patchBuffer[centerOffset + 2];
-        return $"#{r:X2}{g:X2}{b:X2}";
     }
 
     private static BitmapSource EnsureBgraCompatible(BitmapSource snapshot)

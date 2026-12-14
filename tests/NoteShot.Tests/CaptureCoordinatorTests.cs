@@ -544,8 +544,19 @@ public sealed class CaptureCoordinatorTests
         CaptureResult? eventResult = null;
         coordinator.CaptureCompleted += (_, r) => eventResult = r;
 
-        int callerThreadId = Environment.CurrentManagedThreadId;
-        CaptureResult? result = await coordinator.ExecuteCaptureAsync(CaptureMode.FullScreen, settings);
+        // 呼び出し元を非 ThreadPool の専用スレッドに固定し、ThreadPool スレッド再利用による不安定な ID 一致を排除する
+        int callerThreadId = -1;
+        Task<CaptureResult?>? executionTask = null;
+        var callerThread = new Thread(() =>
+        {
+            callerThreadId = Environment.CurrentManagedThreadId;
+            executionTask = coordinator.ExecuteCaptureAsync(CaptureMode.FullScreen, settings);
+        });
+        callerThread.Start();
+        callerThread.Join();
+
+        Assert.NotNull(executionTask);
+        CaptureResult? result = await executionTask;
 
         Assert.NotNull(result);
         Assert.Equal(@"C:\Captures\async.png", result.SavedFilePath);
