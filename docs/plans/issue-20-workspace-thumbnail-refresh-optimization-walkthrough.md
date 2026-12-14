@@ -52,6 +52,10 @@ GitHub Issue #20（`[性能改善] ワークスペースのサムネイルメモ
 - `tests/NoteShot.Tests/CaptureCoordinatorTests.cs`
   - `FakeWorkspaceService` へ `TryLoadItem` 実装を追加。
 
+### 1.3 バージョンおよび変更履歴の更新
+- `Directory.Build.props`: パッチバージョンを `0.9.2` → `0.9.3`（アセンブリ／ファイルバージョン `0.9.3.0`）へ更新しました。
+- `CHANGELOG.md`: `## [0.9.3] - 2026-12-14` セクションを追加しました。
+
 ---
 
 ## 2. ビルド・テスト検証結果
