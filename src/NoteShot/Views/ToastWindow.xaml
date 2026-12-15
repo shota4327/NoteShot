@@ -112,10 +112,22 @@
     <!-- 影の描画余白を確保する外側コンテナ -->
     <Grid Margin="8">
         <Border Background="#F2111827"
-                BorderBrush="#6694A3B8"
                 BorderThickness="1"
                 CornerRadius="10"
                 Padding="12">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="#6694A3B8" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                            <Setter Property="BorderBrush" Value="#99F59E0B" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                            <Setter Property="BorderBrush" Value="#99F87171" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <Border.Effect>
                 <DropShadowEffect BlurRadius="14"
                                   ShadowDepth="3"
@@ -125,28 +137,65 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="76" />
-                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- 左側サムネイルプレビュー -->
-                <Border Grid.Column="0"
-                        Width="76"
-                        Height="58"
-                        VerticalAlignment="Top"
-                        Background="#FF0F172A"
-                        BorderBrush="#3394A3B8"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="2">
-                    <Image Source="{Binding Thumbnail}"
-                           Stretch="Uniform"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
-                </Border>
+                <!-- 左側サムネイルプレビューまたは警告・エラーアイコン -->
+                <Grid Grid.Column="0" VerticalAlignment="Top">
+                    <Border Width="76"
+                            Height="58"
+                            Margin="0,0,10,0"
+                            Visibility="{Binding HasThumbnail, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            Background="#FF0F172A"
+                            BorderBrush="#3394A3B8"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="2">
+                        <Image Source="{Binding Thumbnail}"
+                               Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+
+                    <Border Width="36"
+                            Height="36"
+                            Margin="0,2,10,0"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            Visibility="{Binding IsAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#33F59E0B" />
+                                <Setter Property="BorderBrush" Value="#80F59E0B" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsError}" Value="True">
+                                        <Setter Property="Background" Value="#33EF4444" />
+                                        <Setter Property="BorderBrush" Value="#80F87171" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="!"
+                                   FontSize="17"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#FFFBBF24" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                                            <Setter Property="Foreground" Value="#FFFCA5A5" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+                </Grid>
 
                 <!-- 右側コンテンツ -->
-                <StackPanel Grid.Column="2" Orientation="Vertical">
+                <StackPanel Grid.Column="1" Orientation="Vertical">
                     <!-- ヘッダー行 -->
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -166,6 +215,12 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding HasQrCode}" Value="True">
                                             <Setter Property="Fill" Value="#FF22C55E" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                                            <Setter Property="Fill" Value="#FFF59E0B" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                                            <Setter Property="Fill" Value="#FFEF4444" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -188,6 +243,15 @@
                                 Margin="4,-2,-2,0" />
                     </Grid>
 
+                    <!-- 警告・エラー本文メッセージ -->
+                    <TextBlock Text="{Binding AlertMessage}"
+                               Visibility="{Binding HasAlertMessage, Converter={StaticResource BooleanToVisibilityConverter}}"
+                               Foreground="#FFE2E8F0"
+                               FontSize="11.5"
+                               LineHeight="17"
+                               TextWrapping="Wrap"
+                               Margin="0,6,0,0" />
+
                     <!-- QR コード読み取り結果プレビュー -->
                     <Border Visibility="{Binding HasQrCode, Converter={StaticResource BooleanToVisibilityConverter}}"
                             Background="#FF1E293B"
@@ -208,6 +272,7 @@
 
                     <!-- サイズ・ファイル名・コピー状態 -->
                     <TextBlock Text="{Binding Subtitle}"
+                               Visibility="{Binding HasSubtitle, Converter={StaticResource BooleanToVisibilityConverter}}"
                                Foreground="#FF94A3B8"
                                FontSize="11"
                                Margin="0,5,0,0"
@@ -223,6 +288,7 @@
 
                     <!-- アクションボタン行 -->
                     <StackPanel Orientation="Horizontal"
+                                Visibility="{Binding HasActionButtons, Converter={StaticResource BooleanToVisibilityConverter}}"
                                 Margin="0,8,0,0">
                         <Button Content="ブラウザで開く"
                                 Visibility="{Binding CanOpenUrl, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -238,6 +304,10 @@
                                 Visibility="{Binding CanOpenFile, Converter={StaticResource BooleanToVisibilityConverter}}"
                                 Command="{Binding OpenFileCommand}"
                                 Style="{StaticResource ToastActionButtonStyle}" />
+                        <Button Content="{Binding ActionLabel}"
+                                Visibility="{Binding CanExecuteCustomAction, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Command="{Binding CustomActionCommand}"
+                                Style="{StaticResource ToastPrimaryButtonStyle}" />
                     </StackPanel>
                 </StackPanel>
             </Grid>

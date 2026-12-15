@@ -738,11 +738,19 @@ public sealed class CaptureCoordinatorTests
     {
         public int CallCount { get; private set; }
         public CaptureResult? LastResult { get; private set; }
+        public int AlertCallCount { get; private set; }
+        public AlertNotification? LastAlert { get; private set; }
 
         public void ShowCaptureCompleted(CaptureResult result)
         {
             CallCount++;
             LastResult = result;
+        }
+
+        public void ShowAlert(AlertNotification notification)
+        {
+            AlertCallCount++;
+            LastAlert = notification;
         }
 
         public void Dispose()

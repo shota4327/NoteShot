@@ -27,10 +27,14 @@ public sealed class ToastViewModelTests
         Assert.Contains("800 × 600 px", viewModel.Subtitle);
         Assert.Contains("20261211_120000_Editor.png", viewModel.Subtitle);
         Assert.Contains("コピー済み", viewModel.Subtitle);
+        Assert.False(viewModel.IsAlert);
+        Assert.True(viewModel.HasThumbnail);
+        Assert.True(viewModel.HasSubtitle);
         Assert.False(viewModel.HasQrCode);
         Assert.False(viewModel.CanOpenUrl);
         Assert.False(viewModel.CanCopyImage);
         Assert.True(viewModel.CanOpenFile);
+        Assert.True(viewModel.HasActionButtons);
         Assert.Equal(TimeSpan.FromSeconds(ToastViewModel.DefaultAutoCloseSeconds), viewModel.AutoCloseDuration);
     }
 
@@ -125,6 +129,65 @@ public sealed class ToastViewModelTests
 
         Assert.Equal(@"C:\Captures\shot.png", launcher.LastOpenedFile);
         Assert.Equal(2, closeCount);
+    }
+
+    /// <summary>
+    /// 警告アラート通知用コンストラクタが重要度・本文・アクション状態・既定自動クローズ時間を設定することを検証します。
+    /// </summary>
+    [Fact]
+    public void Constructor_WarningAlertWithAction_ConfiguresAlertStateAndActionCommand()
+    {
+        int actionInvoked = 0;
+        var alert = new AlertNotification(
+            AlertSeverity.Warning,
+            "一部のホットキーを登録できませんでした",
+            "他アプリとの競合等により使用できません: 領域指定 (PrintScreen)",
+            "設定を開く",
+            () => actionInvoked++);
+        var viewModel = new ToastViewModel(alert);
+
+        int closeCount = 0;
+        viewModel.CloseRequested += (_, _) => closeCount++;
+
+        Assert.True(viewModel.IsAlert);
+        Assert.True(viewModel.IsWarning);
+        Assert.False(viewModel.IsError);
+        Assert.False(viewModel.HasThumbnail);
+        Assert.Null(viewModel.Thumbnail);
+        Assert.False(viewModel.HasSubtitle);
+        Assert.True(viewModel.HasAlertMessage);
+        Assert.Equal(alert.Title, viewModel.Title);
+        Assert.Equal(alert.Message, viewModel.AlertMessage);
+        Assert.Equal("設定を開く", viewModel.ActionLabel);
+        Assert.True(viewModel.CanExecuteCustomAction);
+        Assert.True(viewModel.HasActionButtons);
+        Assert.Equal(TimeSpan.FromSeconds(ToastViewModel.AlertAutoCloseSeconds), viewModel.AutoCloseDuration);
+
+        viewModel.CustomActionCommand.Execute(null);
+
+        Assert.Equal(1, actionInvoked);
+        Assert.Equal(1, closeCount);
+    }
+
+    /// <summary>
+    /// アクションなしのエラーアラート通知およびカスタム自動クローズ秒数が正しく反映されることを検証します。
+    /// </summary>
+    [Fact]
+    public void Constructor_ErrorAlertWithoutAction_ConfiguresErrorStateAndCustomDuration()
+    {
+        var alert = new AlertNotification(
+            AlertSeverity.Error,
+            "全画面の撮影に失敗しました",
+            "撮影処理中にエラーが発生しました",
+            AutoCloseSeconds: 12);
+        var viewModel = new ToastViewModel(alert);
+
+        Assert.True(viewModel.IsAlert);
+        Assert.False(viewModel.IsWarning);
+        Assert.True(viewModel.IsError);
+        Assert.False(viewModel.CanExecuteCustomAction);
+        Assert.False(viewModel.HasActionButtons);
+        Assert.Equal(TimeSpan.FromSeconds(12), viewModel.AutoCloseDuration);
     }
 
     private static CaptureResult CreateCaptureResult(

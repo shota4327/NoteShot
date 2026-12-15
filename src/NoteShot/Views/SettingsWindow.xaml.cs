@@ -33,6 +33,15 @@ public partial class SettingsWindow : Window
         _viewModel.BrowseSaveDirectoryRequested += OnBrowseSaveDirectoryRequested;
     }
 
+    /// <summary>
+    /// 設定画面の表示カテゴリを指定されたカテゴリへ切り替えます。
+    /// </summary>
+    /// <param name="category">切り替え先のカテゴリ。</param>
+    public void SelectCategory(SettingsCategory category)
+    {
+        _viewModel.SelectCategory(category);
+    }
+
     /// <inheritdoc />
     protected override void OnClosed(EventArgs e)
     {

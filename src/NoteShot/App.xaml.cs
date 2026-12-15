@@ -14,6 +14,8 @@ namespace NoteShot;
 /// </summary>
 public partial class App : System.Windows.Application
 {
+    private const int TrayCaptureDelayMilliseconds = 150;
+
     private SingleInstanceService? _singleInstanceService;
     private SettingsService? _settingsService;
     private DpiCoordinateService? _dpiCoordinateService;
@@ -97,6 +99,8 @@ public partial class App : System.Windows.Application
         if (_trayIconService is not null)
         {
             _trayIconService.CaptureRegionRequested -= OnCaptureRegionRequested;
+            _trayIconService.CaptureActiveWindowRequested -= OnCaptureActiveWindowRequested;
+            _trayIconService.CaptureFullScreenRequested -= OnCaptureFullScreenRequested;
             _trayIconService.CaptureLastRegionRequested -= OnCaptureLastRegionRequested;
             _trayIconService.CaptureDelayedRequested -= OnTrayCaptureDelayedRequested;
             _trayIconService.ToggleWorkspaceRequested -= OnToggleWorkspaceRequested;
@@ -245,8 +249,10 @@ public partial class App : System.Windows.Application
             SaveWorkspaceWindowBounds);
         MainWindow = _workspaceWindow;
 
-        _trayIconService = new TrayIconService();
+        _trayIconService = new TrayIconService(CurrentSettings.Hotkeys, CurrentSettings.DelaySeconds);
         _trayIconService.CaptureRegionRequested += OnCaptureRegionRequested;
+        _trayIconService.CaptureActiveWindowRequested += OnCaptureActiveWindowRequested;
+        _trayIconService.CaptureFullScreenRequested += OnCaptureFullScreenRequested;
         _trayIconService.CaptureLastRegionRequested += OnCaptureLastRegionRequested;
         _trayIconService.CaptureDelayedRequested += OnTrayCaptureDelayedRequested;
         _trayIconService.ToggleWorkspaceRequested += OnToggleWorkspaceRequested;
@@ -260,7 +266,24 @@ public partial class App : System.Windows.Application
     {
         _hotkeyService = new HotkeyService();
         _hotkeyService.HotkeyTriggered += OnHotkeyTriggered;
-        _hotkeyService.RegisterFromSettings(CurrentSettings.Hotkeys);
+        HotkeyRegistrationSummary summary = _hotkeyService.RegisterFromSettings(CurrentSettings.Hotkeys);
+        NotifyStartupHotkeyIssuesIfNeeded(summary);
+    }
+
+    private void NotifyStartupHotkeyIssuesIfNeeded(HotkeyRegistrationSummary summary)
+    {
+        AlertNotification? alert = NotificationMessageBuilder.BuildStartupHotkeyWarning(
+            summary,
+            () => Dispatcher.BeginInvoke(() => ShowSettingsWindow(SettingsCategory.Hotkeys)));
+        if (alert is null)
+        {
+            return;
+        }
+
+        // 起動直後のトレイ初期化完了後に控えめな警告トーストを表示する
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.ApplicationIdle,
+            () => _notificationService?.ShowAlert(alert));
     }
 
     private void OnHotkeyTriggered(object? sender, HotkeyTriggeredEventArgs e)
@@ -306,33 +329,57 @@ public partial class App : System.Windows.Application
             CaptureResult? result = await _captureCoordinator.ExecuteCaptureAsync(mode, CurrentSettings);
             Debug.WriteLine($"Capture completed: Mode={mode}, SavedPath={result?.SavedFilePath}, Copied={result?.CopiedToClipboard}");
         }
+        catch (OperationCanceledException)
+        {
+            // キャンセル時はエラー通知を出さずに終了する
+        }
         catch (Exception ex)
         {
-            // 常駐アプリが撮影・保存時の単発エラーで終了しないよう例外を捕捉して記録する
+            // 常駐アプリが撮影・保存時の単発エラーで終了しないよう例外を捕捉してユーザーへ通知する
             Debug.WriteLine($"Capture failed: Mode={mode}, Error={ex}");
+            AlertNotification alert = NotificationMessageBuilder.BuildCaptureFailureAlert(
+                mode,
+                ex,
+                () => Dispatcher.BeginInvoke(() => ShowSettingsWindow(SettingsCategory.Save)));
+            _notificationService?.ShowAlert(alert);
         }
     }
 
     private void OnCaptureRegionRequested(object? sender, EventArgs e)
     {
-        // トレイのコンテキストメニューが閉じた直後に画面を凍結するため Background 優先度で実行する
-        Dispatcher.BeginInvoke(
-            DispatcherPriority.Background,
-            () =>
-            {
-                _delayedCaptureService?.Cancel();
-                _ = ExecuteCaptureSafelyAsync(CaptureMode.Region);
-            });
+        TriggerTrayCapture(CaptureMode.Region, waitForMenuClose: false);
+    }
+
+    private void OnCaptureActiveWindowRequested(object? sender, EventArgs e)
+    {
+        TriggerTrayCapture(CaptureMode.ActiveWindow, waitForMenuClose: true);
+    }
+
+    private void OnCaptureFullScreenRequested(object? sender, EventArgs e)
+    {
+        TriggerTrayCapture(CaptureMode.FullScreen, waitForMenuClose: true);
     }
 
     private void OnCaptureLastRegionRequested(object? sender, EventArgs e)
     {
+        TriggerTrayCapture(CaptureMode.LastRegion, waitForMenuClose: false);
+    }
+
+    private void TriggerTrayCapture(CaptureMode mode, bool waitForMenuClose)
+    {
+        // トレイのコンテキストメニューが閉じた直後に画面を取得するため Background 優先度で実行する
         Dispatcher.BeginInvoke(
             DispatcherPriority.Background,
-            () =>
+            async () =>
             {
                 _delayedCaptureService?.Cancel();
-                _ = ExecuteCaptureSafelyAsync(CaptureMode.LastRegion);
+                if (waitForMenuClose)
+                {
+                    // 全画面・アクティブウィンドウ撮影時はメニューフェードの写り込みとフォーカス復帰を待つ
+                    await Task.Delay(TrayCaptureDelayMilliseconds);
+                }
+
+                await ExecuteCaptureSafelyAsync(mode);
             });
     }
 
@@ -374,7 +421,7 @@ public partial class App : System.Windows.Application
 
     private void OnWorkspaceOpenSettingsRequested(object? sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke(ShowSettingsWindow);
+        Dispatcher.BeginInvoke(() => ShowSettingsWindow());
     }
 
     private void StartDelayedCapture(int delaySeconds)
@@ -443,13 +490,18 @@ public partial class App : System.Windows.Application
 
     private void OnOpenSettingsRequested(object? sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke(ShowSettingsWindow);
+        Dispatcher.BeginInvoke(() => ShowSettingsWindow());
     }
 
-    private void ShowSettingsWindow()
+    private void ShowSettingsWindow(SettingsCategory? initialCategory = null)
     {
         if (_settingsWindow is not null)
         {
+            if (initialCategory.HasValue)
+            {
+                _settingsWindow.SelectCategory(initialCategory.Value);
+            }
+
             if (_settingsWindow.WindowState == WindowState.Minimized)
             {
                 _settingsWindow.WindowState = WindowState.Normal;
@@ -475,6 +527,10 @@ public partial class App : System.Windows.Application
             startupRegistered,
             _settingsService.ResolveSaveDirectory,
             ApplyUpdatedSettings);
+        if (initialCategory.HasValue)
+        {
+            viewModel.SelectCategory(initialCategory.Value);
+        }
 
         _settingsWindow = new SettingsWindow(viewModel);
         _settingsWindow.Closed += OnSettingsWindowClosed;
@@ -508,6 +564,7 @@ public partial class App : System.Windows.Application
 
         HotkeyRegistrationSummary? hotkeySummary = _hotkeyService?.RegisterFromSettings(updated.Hotkeys);
         _hotkeysReappliedOnSettingsSave = true;
+        _trayIconService?.UpdateShortcuts(updated.Hotkeys, updated.DelaySeconds);
 
         if (_workspaceWindow is not null)
         {
@@ -518,7 +575,7 @@ public partial class App : System.Windows.Application
             _workspaceViewModel?.MarkDirty();
         }
 
-        string? warning = BuildHotkeyWarningMessage(hotkeySummary);
+        string? warning = NotificationMessageBuilder.BuildSettingsHotkeyWarningMessage(hotkeySummary);
         return new SettingsApplyResult(true, null, warning);
     }
 
@@ -556,27 +613,6 @@ public partial class App : System.Windows.Application
             errorMessage = $"設定ファイルの保存に失敗しました: {ex.Message}";
             return false;
         }
-    }
-
-    private static string? BuildHotkeyWarningMessage(HotkeyRegistrationSummary? summary)
-    {
-        if (summary is null || !summary.HasIssues)
-        {
-            return null;
-        }
-
-        var lines = new List<string>
-        {
-            "設定は保存されましたが、一部のホットキーを登録できませんでした（他アプリと競合している可能性があります）。"
-        };
-
-        foreach (HotkeyRegistrationFailure failure in summary.Failures)
-        {
-            string modeName = SettingsValidator.GetCaptureModeDisplayName(failure.Mode);
-            lines.Add($"・{modeName} ({failure.RawExpression})");
-        }
-
-        return string.Join(Environment.NewLine, lines);
     }
 
     private void OnSettingsWindowClosed(object? sender, EventArgs e)

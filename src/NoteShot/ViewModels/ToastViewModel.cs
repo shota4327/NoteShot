@@ -27,13 +27,19 @@ public sealed class ToastViewModel : ObservableObject
     /// </summary>
     public const int MaxQrPreviewLength = 120;
 
-    private readonly CaptureResult _result;
-    private readonly IClipboardService _clipboardService;
-    private readonly IExternalLauncherService _externalLauncherService;
+    /// <summary>
+    /// 警告・エラー通知時の自動クローズ待機時間（秒）。
+    /// </summary>
+    public const int AlertAutoCloseSeconds = 8;
+
+    private readonly CaptureResult? _result;
+    private readonly IClipboardService? _clipboardService;
+    private readonly IExternalLauncherService? _externalLauncherService;
+    private readonly Action? _customActionCallback;
     private string _statusFeedback = string.Empty;
 
     /// <summary>
-    /// <see cref="ToastViewModel"/> クラスの新しいインスタンスを初期化します。
+    /// キャプチャ完了通知用の <see cref="ToastViewModel"/> クラスの新しいインスタンスを初期化します。
     /// </summary>
     /// <param name="result">完了したキャプチャ結果。</param>
     /// <param name="clipboardService">クリップボード操作サービス。</param>
@@ -49,12 +55,45 @@ public sealed class ToastViewModel : ObservableObject
 
         Title = BuildTitle(result);
         Subtitle = BuildSubtitle(result);
+        AlertMessage = string.Empty;
         QrCodePreviewText = BuildQrPreviewText(result.QrCode?.Text);
+        ActionLabel = string.Empty;
         AutoCloseDuration = TimeSpan.FromSeconds(HasQrCode ? QrAutoCloseSeconds : DefaultAutoCloseSeconds);
 
         OpenUrlCommand = new RelayCommand(ExecuteOpenUrl, () => CanOpenUrl);
         CopyImageCommand = new RelayCommand(ExecuteCopyImage, () => CanCopyImage);
         OpenFileCommand = new RelayCommand(ExecuteOpenFile, () => CanOpenFile);
+        CustomActionCommand = new RelayCommand(ExecuteCustomAction, () => CanExecuteCustomAction);
+        CloseCommand = new RelayCommand(RequestClose);
+    }
+
+    /// <summary>
+    /// 警告・エラー通知用の <see cref="ToastViewModel"/> クラスの新しいインスタンスを初期化します。
+    /// </summary>
+    /// <param name="alert">表示する警告またはエラー通知。</param>
+    public ToastViewModel(AlertNotification alert)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+
+        IsAlert = true;
+        IsWarning = alert.Severity == AlertSeverity.Warning;
+        IsError = alert.Severity == AlertSeverity.Error;
+        Title = alert.Title;
+        Subtitle = string.Empty;
+        AlertMessage = alert.Message;
+        QrCodePreviewText = string.Empty;
+        ActionLabel = alert.ActionLabel ?? string.Empty;
+        _customActionCallback = alert.ActionCallback;
+
+        int closeSeconds = alert.AutoCloseSeconds is > 0
+            ? alert.AutoCloseSeconds.Value
+            : AlertAutoCloseSeconds;
+        AutoCloseDuration = TimeSpan.FromSeconds(closeSeconds);
+
+        OpenUrlCommand = new RelayCommand(ExecuteOpenUrl, () => CanOpenUrl);
+        CopyImageCommand = new RelayCommand(ExecuteCopyImage, () => CanCopyImage);
+        OpenFileCommand = new RelayCommand(ExecuteOpenFile, () => CanOpenFile);
+        CustomActionCommand = new RelayCommand(ExecuteCustomAction, () => CanExecuteCustomAction);
         CloseCommand = new RelayCommand(RequestClose);
     }
 
@@ -74,19 +113,54 @@ public sealed class ToastViewModel : ObservableObject
     public string Subtitle { get; }
 
     /// <summary>
-    /// プレビュー表示する撮影サムネイル画像を取得します。
+    /// プレビュー表示する撮影サムネイル画像を取得します（アラート通知時は <see langword="null"/>）。
     /// </summary>
-    public BitmapSource Thumbnail => _result.Image;
+    public BitmapSource? Thumbnail => _result?.Image;
+
+    /// <summary>
+    /// プレビュー表示するサムネイル画像を保持しているかを取得します。
+    /// </summary>
+    public bool HasThumbnail => _result?.Image is not null;
+
+    /// <summary>
+    /// 警告またはエラーのアラート通知モードであるかを取得します。
+    /// </summary>
+    public bool IsAlert { get; }
+
+    /// <summary>
+    /// 警告通知であるかを取得します。
+    /// </summary>
+    public bool IsWarning { get; }
+
+    /// <summary>
+    /// エラー通知であるかを取得します。
+    /// </summary>
+    public bool IsError { get; }
+
+    /// <summary>
+    /// 警告・エラー通知の本文メッセージを取得します。
+    /// </summary>
+    public string AlertMessage { get; }
+
+    /// <summary>
+    /// 警告・エラー通知の本文メッセージを表示対象とするかを取得します。
+    /// </summary>
+    public bool HasAlertMessage => !string.IsNullOrWhiteSpace(AlertMessage);
+
+    /// <summary>
+    /// 補足テキストを表示対象とするかを取得します。
+    /// </summary>
+    public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
 
     /// <summary>
     /// 撮影画像から QR コードが検出されたかを取得します。
     /// </summary>
-    public bool HasQrCode => _result.QrCode is not null;
+    public bool HasQrCode => _result?.QrCode is not null;
 
     /// <summary>
     /// 検出された QR コードの全文（ツールチップ表示用）を取得します。
     /// </summary>
-    public string QrCodeText => _result.QrCode?.Text ?? string.Empty;
+    public string QrCodeText => _result?.QrCode?.Text ?? string.Empty;
 
     /// <summary>
     /// カード表示用に整形・短縮された QR コード読み取り結果プレビューを取得します。
@@ -96,17 +170,32 @@ public sealed class ToastViewModel : ObservableObject
     /// <summary>
     /// 有効な HTTP/HTTPS URL としてブラウザで開けるかを取得します。
     /// </summary>
-    public bool CanOpenUrl => _result.QrCode is { IsUrl: true, Url: not null };
+    public bool CanOpenUrl => _result?.QrCode is { IsUrl: true, Url: not null };
 
     /// <summary>
     /// 保存された画像ファイルを既定ビューアーで開けるかを取得します。
     /// </summary>
-    public bool CanOpenFile => !string.IsNullOrWhiteSpace(_result.SavedFilePath);
+    public bool CanOpenFile => !string.IsNullOrWhiteSpace(_result?.SavedFilePath);
 
     /// <summary>
     /// QR コード検出時に画像自体をクリップボードへコピーするボタンを表示できるかを取得します。
     /// </summary>
     public bool CanCopyImage => HasQrCode;
+
+    /// <summary>
+    /// 汎用アクションボタンのラベル文字列を取得します。
+    /// </summary>
+    public string ActionLabel { get; }
+
+    /// <summary>
+    /// 汎用アクションボタンが実行可能であるかを取得します。
+    /// </summary>
+    public bool CanExecuteCustomAction => !string.IsNullOrWhiteSpace(ActionLabel) && _customActionCallback is not null;
+
+    /// <summary>
+    /// トースト下部に表示可能なアクションボタンが 1 つ以上存在するかを取得します。
+    /// </summary>
+    public bool HasActionButtons => CanOpenUrl || CanCopyImage || CanOpenFile || CanExecuteCustomAction;
 
     /// <summary>
     /// アクション操作の結果として表示する一時的なフィードバック文字列を取得します。
@@ -147,6 +236,11 @@ public sealed class ToastViewModel : ObservableObject
     /// 保存された画像ファイルを既定ビューアーで開くコマンドを取得します。
     /// </summary>
     public IRelayCommand OpenFileCommand { get; }
+
+    /// <summary>
+    /// 警告・エラー通知上の汎用アクション（設定画面を開く等）を実行するコマンドを取得します。
+    /// </summary>
+    public IRelayCommand CustomActionCommand { get; }
 
     /// <summary>
     /// トーストを閉じるコマンドを取得します。
@@ -208,7 +302,7 @@ public sealed class ToastViewModel : ObservableObject
 
     private void ExecuteOpenUrl()
     {
-        if (_result.QrCode is not { IsUrl: true, Url: { } url })
+        if (_result?.QrCode is not { IsUrl: true, Url: { } url } || _externalLauncherService is null)
         {
             return;
         }
@@ -224,6 +318,11 @@ public sealed class ToastViewModel : ObservableObject
 
     private void ExecuteCopyImage()
     {
+        if (_result is null || _clipboardService is null)
+        {
+            return;
+        }
+
         StatusFeedback = _clipboardService.TrySetImage(_result.Image)
             ? "画像をクリップボードにコピーしました"
             : "画像のコピーに失敗しました";
@@ -231,7 +330,7 @@ public sealed class ToastViewModel : ObservableObject
 
     private void ExecuteOpenFile()
     {
-        if (string.IsNullOrWhiteSpace(_result.SavedFilePath))
+        if (_result is null || string.IsNullOrWhiteSpace(_result.SavedFilePath) || _externalLauncherService is null)
         {
             return;
         }
@@ -243,6 +342,12 @@ public sealed class ToastViewModel : ObservableObject
         }
 
         StatusFeedback = "画像ファイルを開けませんでした";
+    }
+
+    private void ExecuteCustomAction()
+    {
+        _customActionCallback?.Invoke();
+        RequestClose();
     }
 
     private void RequestClose()
