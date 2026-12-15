@@ -72,7 +72,6 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
         Assert.True(settings.Hotkeys.UseLowLevelKeyboardHook);
-        Assert.Null(settings.WorkspaceWindowBounds);
     }
 
     /// <summary>
@@ -110,8 +109,7 @@ public sealed class SettingsServiceTests : IDisposable
                 DelayedCapture = "Ctrl+Alt+D",
                 OpenWorkspace = "Ctrl+Alt+W",
                 UseLowLevelKeyboardHook = false
-            },
-            WorkspaceWindowBounds = new WorkspaceWindowBounds(120, 80, 520, 680)
+            }
         };
 
         service.Save(original);
@@ -141,7 +139,6 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(original.Hotkeys.DelayedCapture, loaded.Hotkeys.DelayedCapture);
         Assert.Equal(original.Hotkeys.OpenWorkspace, loaded.Hotkeys.OpenWorkspace);
         Assert.Equal(original.Hotkeys.UseLowLevelKeyboardHook, loaded.Hotkeys.UseLowLevelKeyboardHook);
-        Assert.Equal(original.WorkspaceWindowBounds, loaded.WorkspaceWindowBounds);
     }
 
     /// <summary>
@@ -203,12 +200,6 @@ public sealed class SettingsServiceTests : IDisposable
               "DelaySeconds": {{rawDelaySeconds}},
               "MaxHistoryCount": 0,
               "MaxHistoryDays": -5,
-              "WorkspaceWindowBounds": {
-                "Left": 100,
-                "Top": 100,
-                "Width": 10,
-                "Height": 10
-              },
               "Hotkeys": {
                 "Region": "",
                 "OpenWorkspace": "   "
@@ -226,7 +217,6 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(expectedDelaySeconds, settings.DelaySeconds);
         Assert.Null(settings.MaxHistoryCount);
         Assert.Null(settings.MaxHistoryDays);
-        Assert.Null(settings.WorkspaceWindowBounds);
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
     }
@@ -285,5 +275,72 @@ public sealed class SettingsServiceTests : IDisposable
         service.Save(settings);
 
         Assert.True(File.Exists(nestedPath));
+    }
+
+    /// <summary>
+    /// PC 名から安全な PC 別設定ファイル名が生成され、使用不可文字や空文字が適切にサニタイズされることを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData("DESKTOP-ABC123", "settings.DESKTOP-ABC123.json")]
+    [InlineData("  WORK-PC.. ", "settings.WORK-PC.json")]
+    [InlineData("PC:01/A*?", "settings.PC_01_A__.json")]
+    [InlineData("", "settings.default.json")]
+    [InlineData("   ", "settings.default.json")]
+    [InlineData("...", "settings.default.json")]
+    public void BuildMachineSettingsFileName_SanitizesMachineName(string machineName, string expectedFileName)
+    {
+        string actual = SettingsService.BuildMachineSettingsFileName(machineName);
+
+        Assert.Equal(expectedFileName, actual);
+    }
+
+    /// <summary>
+    /// 同一の共有ディレクトリ配下でも異なる PC 名では設定ファイルが分離され、互いに上書き干渉しないことを検証します。
+    /// </summary>
+    [Fact]
+    public void PerMachineSettings_InSameSharedDirectory_RemainIsolated()
+    {
+        string pcAPath = SettingsService.GetDefaultSettingsFilePath(_tempDirectory, "PC-ALPHA");
+        string pcBPath = SettingsService.GetDefaultSettingsFilePath(_tempDirectory, "PC-BETA");
+        var serviceA = new SettingsService(pcAPath);
+        var serviceB = new SettingsService(pcBPath);
+
+        serviceA.Save(new AppSettings { SaveDirectory = @"D:\CapturesA", EnableQrAutoRead = false });
+        serviceB.Save(new AppSettings { SaveDirectory = @"E:\CapturesB", EnableQrAutoRead = true });
+
+        AppSettings loadedA = serviceA.Load();
+        AppSettings loadedB = serviceB.Load();
+
+        Assert.Equal(@"D:\CapturesA", loadedA.SaveDirectory);
+        Assert.False(loadedA.EnableQrAutoRead);
+        Assert.Equal(@"E:\CapturesB", loadedB.SaveDirectory);
+        Assert.True(loadedB.EnableQrAutoRead);
+    }
+
+    /// <summary>
+    /// PC 別設定ファイルが未作成の状態で旧 <c>settings.json</c> が存在する場合に初回のみ設定を引き継ぎ、
+    /// 保存後は旧ファイルを残したまま PC 専用ファイルが優先参照されることを検証します。
+    /// </summary>
+    [Fact]
+    public void Load_WhenMachineFileMissingAndLegacyExists_MigratesWithoutDeletingLegacy()
+    {
+        string legacyPath = Path.Combine(_tempDirectory, SettingsService.DefaultFileName);
+        string machinePath = SettingsService.GetDefaultSettingsFilePath(_tempDirectory, "PC-MIGRATE");
+
+        var legacyWriter = new SettingsService(legacyPath);
+        legacyWriter.Save(new AppSettings { SaveDirectory = "SharedCaptures", DelaySeconds = 10 });
+
+        var machineService = new SettingsService(machinePath, legacyPath);
+        AppSettings migrated = machineService.Load();
+        Assert.Equal("SharedCaptures", migrated.SaveDirectory);
+        Assert.Equal(10, migrated.DelaySeconds);
+
+        migrated.SaveDirectory = "LocalCaptures";
+        machineService.Save(migrated);
+
+        Assert.True(File.Exists(machinePath));
+        Assert.True(File.Exists(legacyPath));
+        Assert.Equal("SharedCaptures", legacyWriter.Load().SaveDirectory);
+        Assert.Equal("LocalCaptures", machineService.Load().SaveDirectory);
     }
 }

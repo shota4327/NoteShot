@@ -47,6 +47,16 @@ public static class OverlaySelectionCalculator
     /// </summary>
     public const int MinTitleBarExclusionPx = 16;
 
+    /// <summary>
+    /// 拡大ルーペパネルを画面端から離す既定余白（DIP）。
+    /// </summary>
+    public const double DefaultLoupeMarginDip = 16.0;
+
+    /// <summary>
+    /// 右下固定配置中の拡大ルーペへカーソルが接近したとみなす退避判定余白（DIP）。
+    /// </summary>
+    public const double DefaultLoupeAvoidancePaddingDip = 48.0;
+
     private const int DuplicateBoundsTolerancePx = 8;
     private const string DesktopFallbackTitle = "Desktop";
 
@@ -124,29 +134,28 @@ public static class OverlaySelectionCalculator
     }
 
     /// <summary>
-    /// 拡大ルーペパネルの配置位置（DIP）を算出します。モニター端ではみ出す場合は自動的に反対側へ反転します。
+    /// 拡大ルーペパネルの配置位置（DIP）を算出します。通常時は対象モニターの右下へ固定配置し、
+    /// カーソルが右下付近へ接近した場合は左下へ退避させます。
     /// </summary>
     public static WpfPoint CalculateLoupePosition(
         WpfPoint cursorDip,
         double loupeWidthDip,
         double loupeHeightDip,
         WpfRect monitorDipBounds,
-        double offsetDip = 20.0,
-        double marginDip = 8.0)
+        double marginDip = DefaultLoupeMarginDip,
+        double avoidancePaddingDip = DefaultLoupeAvoidancePaddingDip)
     {
-        double x = cursorDip.X + offsetDip;
-        if (x + loupeWidthDip > monitorDipBounds.Right - marginDip)
-        {
-            x = cursorDip.X - offsetDip - loupeWidthDip;
-        }
+        double rightX = monitorDipBounds.Right - loupeWidthDip - marginDip;
+        double bottomY = monitorDipBounds.Bottom - loupeHeightDip - marginDip;
 
-        double y = cursorDip.Y + offsetDip;
-        if (y + loupeHeightDip > monitorDipBounds.Bottom - marginDip)
-        {
-            y = cursorDip.Y - offsetDip - loupeHeightDip;
-        }
+        bool isNearBottomRight = cursorDip.X >= rightX - avoidancePaddingDip
+            && cursorDip.Y >= bottomY - avoidancePaddingDip;
 
-        return ClampElementToMonitor(x, y, loupeWidthDip, loupeHeightDip, monitorDipBounds, marginDip);
+        double targetX = isNearBottomRight
+            ? monitorDipBounds.Left + marginDip
+            : rightX;
+
+        return ClampElementToMonitor(targetX, bottomY, loupeWidthDip, loupeHeightDip, monitorDipBounds, marginDip);
     }
 
     /// <summary>

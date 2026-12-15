@@ -42,6 +42,15 @@ public partial class SettingsWindow : Window
         _viewModel.SelectCategory(category);
     }
 
+    /// <summary>
+    /// ワークスペース側など外部から変更された QR コード自動読み取り設定を画面へ同期します。
+    /// </summary>
+    /// <param name="enabled">最新の有効状態。</param>
+    public void SyncQrAutoRead(bool enabled)
+    {
+        _viewModel.EnableQrAutoRead = enabled;
+    }
+
     /// <inheritdoc />
     protected override void OnClosed(EventArgs e)
     {

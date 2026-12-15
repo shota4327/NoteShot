@@ -237,16 +237,15 @@ public partial class App : System.Windows.Application
             _clipboardService,
             _externalLauncherService,
             () => CurrentSettings,
-            _settingsService.ResolveSaveDirectory);
+            _settingsService.ResolveSaveDirectory,
+            qrAutoReadUpdater: TryUpdateQrAutoReadSetting);
         _workspaceViewModel.CaptureRegionRequested += OnWorkspaceCaptureRegionRequested;
         _workspaceViewModel.CaptureDelayedRequested += OnWorkspaceCaptureDelayedRequested;
         _workspaceViewModel.OpenSettingsRequested += OnWorkspaceOpenSettingsRequested;
 
         _workspaceWindow = new WorkspaceWindow(
             _workspaceViewModel,
-            _dpiCoordinateService,
-            () => CurrentSettings.WorkspaceWindowBounds,
-            SaveWorkspaceWindowBounds);
+            _dpiCoordinateService);
         MainWindow = _workspaceWindow;
 
         _trayIconService = new TrayIconService(CurrentSettings.Hotkeys, CurrentSettings.DelaySeconds);
@@ -442,21 +441,26 @@ public partial class App : System.Windows.Application
         Dispatcher.BeginInvoke(() => _ = _workspaceWindow.HandleCaptureCompletedAsync(e.SavedFilePath));
     }
 
-    private void SaveWorkspaceWindowBounds(WorkspaceWindowBounds bounds)
+    private bool TryUpdateQrAutoReadSetting(bool enabled)
     {
-        CurrentSettings.WorkspaceWindowBounds = bounds;
         if (_settingsService is null)
         {
-            return;
+            return false;
         }
+
+        bool previous = CurrentSettings.EnableQrAutoRead;
+        CurrentSettings.EnableQrAutoRead = enabled;
 
         try
         {
             _settingsService.Save(CurrentSettings);
+            _settingsWindow?.SyncQrAutoRead(enabled);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 書き込み不可環境でも終了・非表示処理は中断しない
+            CurrentSettings.EnableQrAutoRead = previous;
+            return false;
         }
     }
 
@@ -526,7 +530,9 @@ public partial class App : System.Windows.Application
             CurrentSettings,
             startupRegistered,
             _settingsService.ResolveSaveDirectory,
-            ApplyUpdatedSettings);
+            ApplyUpdatedSettings,
+            appVersionText: AppVersionProvider.GetDisplayVersion(),
+            settingsFileName: Path.GetFileName(_settingsService.SettingsFilePath));
         if (initialCategory.HasValue)
         {
             viewModel.SelectCategory(initialCategory.Value);
@@ -544,10 +550,6 @@ public partial class App : System.Windows.Application
         {
             return new SettingsApplyResult(false, "設定サービスが初期化されていません。");
         }
-
-        updated.WorkspaceWindowBounds = CurrentSettings.WorkspaceWindowBounds is null
-            ? null
-            : CurrentSettings.WorkspaceWindowBounds with { };
 
         bool previousStartupState = _startupRegistrationService?.IsEnabled() ?? CurrentSettings.RunAtStartup;
         if (!TryApplyStartupSetting(updated.RunAtStartup, out string? startupError))

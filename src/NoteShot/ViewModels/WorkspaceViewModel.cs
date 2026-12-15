@@ -21,6 +21,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     private readonly Func<AppSettings> _settingsAccessor;
     private readonly Func<AppSettings, string> _saveDirectoryResolver;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Func<bool, bool>? _qrAutoReadUpdater;
     private readonly Dictionary<string, WorkspaceItemViewModel> _itemViewModels = new(StringComparer.OrdinalIgnoreCase);
 
     private List<WorkspaceItem> _allItems = [];
@@ -55,6 +56,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty]
     private bool _isAutoHideEnabled = true;
 
+    [ObservableProperty]
+    private bool _isQrAutoReadEnabled = true;
+
     /// <summary>
     /// <see cref="WorkspaceViewModel"/> クラスの新しいインスタンスを初期化します。
     /// </summary>
@@ -65,6 +69,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     /// <param name="settingsAccessor">現在のアプリケーション設定を取得する関数。</param>
     /// <param name="saveDirectoryResolver">保存先フォルダ絶対パスを解決する関数。</param>
     /// <param name="clock">日付グループ判定用の現在時刻取得関数（テスト差し替え用）。</param>
+    /// <param name="qrAutoReadUpdater">QR コード自動読み取り設定の保存コールバック。</param>
     public WorkspaceViewModel(
         IWorkspaceService workspaceService,
         IThumbnailLoaderService thumbnailLoader,
@@ -72,7 +77,8 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         IExternalLauncherService externalLauncherService,
         Func<AppSettings> settingsAccessor,
         Func<AppSettings, string> saveDirectoryResolver,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<bool, bool>? qrAutoReadUpdater = null)
     {
         _workspaceService = workspaceService ?? throw new ArgumentNullException(nameof(workspaceService));
         _thumbnailLoader = thumbnailLoader ?? throw new ArgumentNullException(nameof(thumbnailLoader));
@@ -81,7 +87,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         _settingsAccessor = settingsAccessor ?? throw new ArgumentNullException(nameof(settingsAccessor));
         _saveDirectoryResolver = saveDirectoryResolver ?? throw new ArgumentNullException(nameof(saveDirectoryResolver));
         _clock = clock ?? (() => DateTimeOffset.Now);
-        _isAutoHideEnabled = _settingsAccessor().EnableWorkspaceAutoHide;
+        _qrAutoReadUpdater = qrAutoReadUpdater;
+
+        AppSettings currentSettings = _settingsAccessor();
+        _isAutoHideEnabled = currentSettings.EnableWorkspaceAutoHide;
+        _isQrAutoReadEnabled = currentSettings.EnableQrAutoRead;
     }
 
     /// <summary>
@@ -149,6 +159,18 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     public string PinToolTipText => IsPinned
         ? "ピン留め中: 自動クローズ一時停止中 (Ctrl+P)"
         : "ピン留め: 自動クローズを一時停止 (Ctrl+P)";
+
+    /// <summary>
+    /// QR コード自動読み取りボタンのラベル文字列を取得します。
+    /// </summary>
+    public string QrAutoReadButtonLabel => IsQrAutoReadEnabled ? "QR読取 ON" : "QR読取 OFF";
+
+    /// <summary>
+    /// QR コード自動読み取りボタンのツールチップ文言を取得します。
+    /// </summary>
+    public string QrAutoReadToolTipText => IsQrAutoReadEnabled
+        ? "QRコード自動読み取り: オン（クリックでオフに切替）"
+        : "QRコード自動読み取り: オフ（クリックでオンに切替）";
 
     /// <summary>
     /// 履歴が古い状態であることを記録し、次回表示時に再読み込みが行われるようにします。
@@ -356,6 +378,15 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     }
 
     /// <summary>
+    /// 現在のアプリケーション設定から自動フェードクローズおよび QR コード自動読み取りの有効状態を同期します。
+    /// </summary>
+    public void SyncSettings()
+    {
+        SyncAutoHideSetting();
+        SyncQrAutoReadSetting();
+    }
+
+    /// <summary>
     /// 現在のアプリケーション設定から自動フェードクローズの有効／無効状態を同期します。
     /// </summary>
     public void SyncAutoHideSetting()
@@ -366,6 +397,33 @@ public sealed partial class WorkspaceViewModel : ObservableObject
         {
             IsPinned = false;
         }
+    }
+
+    /// <summary>
+    /// 現在のアプリケーション設定から QR コード自動読み取りの有効／無効状態を同期します。
+    /// </summary>
+    public void SyncQrAutoReadSetting()
+    {
+        IsQrAutoReadEnabled = _settingsAccessor().EnableQrAutoRead;
+    }
+
+    /// <summary>
+    /// 撮影時の QR コード自動読み取り設定の ON/OFF を切り替え、設定を保存します。
+    /// </summary>
+    [RelayCommand]
+    public void ToggleQrAutoRead()
+    {
+        bool nextEnabled = !IsQrAutoReadEnabled;
+        if (_qrAutoReadUpdater is not null && !_qrAutoReadUpdater(nextEnabled))
+        {
+            ShowFeedback("設定の保存に失敗しました。", WorkspaceFeedbackSeverity.Error);
+            return;
+        }
+
+        IsQrAutoReadEnabled = nextEnabled;
+        ShowFeedback(
+            nextEnabled ? "QRコード自動読み取りをオンにしました" : "QRコード自動読み取りをオフにしました",
+            WorkspaceFeedbackSeverity.Success);
     }
 
     /// <summary>
@@ -659,6 +717,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject
     partial void OnIsPinnedChanged(bool value)
     {
         OnPropertyChanged(nameof(PinToolTipText));
+    }
+
+    partial void OnIsQrAutoReadEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(QrAutoReadButtonLabel));
+        OnPropertyChanged(nameof(QrAutoReadToolTipText));
     }
 
     private void ShowFeedback(string message, WorkspaceFeedbackSeverity severity)

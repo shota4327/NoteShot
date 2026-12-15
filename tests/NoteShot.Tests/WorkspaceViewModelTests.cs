@@ -445,6 +445,59 @@ public sealed class WorkspaceViewModelTests
         Assert.False(viewModel.IsPinned);
     }
 
+    /// <summary>
+    /// QRコード自動読み取りトグルボタンの ON/OFF 切替、保存失敗時ロールバック、および設定同期の挙動を検証します。
+    /// </summary>
+    [Fact]
+    public void ToggleQrAutoRead_UpdatesStatePersistsAndHandlesSaveFailure()
+    {
+        var workspace = new FakeWorkspaceService([]);
+        var settings = new AppSettings { EnableQrAutoRead = true, EnableWorkspaceAutoHide = true };
+        bool nextUpdateResult = true;
+        var savedStates = new List<bool>();
+        WorkspaceViewModel viewModel = CreateViewModel(
+            workspace,
+            out _,
+            out _,
+            out _,
+            settings,
+            qrAutoReadUpdater: enabled =>
+            {
+                savedStates.Add(enabled);
+                if (nextUpdateResult)
+                {
+                    settings.EnableQrAutoRead = enabled;
+                }
+
+                return nextUpdateResult;
+            });
+
+        Assert.True(viewModel.IsQrAutoReadEnabled);
+        Assert.Equal("QR読取 ON", viewModel.QrAutoReadButtonLabel);
+
+        viewModel.ToggleQrAutoRead();
+        Assert.False(viewModel.IsQrAutoReadEnabled);
+        Assert.Equal("QR読取 OFF", viewModel.QrAutoReadButtonLabel);
+        Assert.True(viewModel.IsSuccessFeedback);
+        Assert.Equal("QRコード自動読み取りをオフにしました", viewModel.FeedbackMessage);
+        Assert.Equal([false], savedStates);
+
+        // 保存失敗時は元の OFF 状態を維持し、エラーフィードバックを表示する
+        nextUpdateResult = false;
+        viewModel.ToggleQrAutoRead();
+        Assert.False(viewModel.IsQrAutoReadEnabled);
+        Assert.True(viewModel.IsErrorFeedback);
+        Assert.Equal("設定の保存に失敗しました。", viewModel.FeedbackMessage);
+
+        // 設定画面側からの変更も SyncSettings で同期される
+        settings.EnableQrAutoRead = true;
+        settings.EnableWorkspaceAutoHide = false;
+        viewModel.SyncSettings();
+        Assert.True(viewModel.IsQrAutoReadEnabled);
+        Assert.False(viewModel.IsAutoHideEnabled);
+        Assert.Equal("QR読取 ON", viewModel.QrAutoReadButtonLabel);
+    }
+
     private static WorkspaceViewModel CreateViewModel(
         FakeWorkspaceService workspace,
         out FakeThumbnailLoader loader,
@@ -452,7 +505,8 @@ public sealed class WorkspaceViewModelTests
         out FakeExternalLauncherService launcher,
         AppSettings? settings = null,
         Func<string>? saveDirectoryAccessor = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<bool, bool>? qrAutoReadUpdater = null)
     {
         loader = new FakeThumbnailLoader();
         clipboard = new FakeClipboardService();
@@ -467,7 +521,8 @@ public sealed class WorkspaceViewModelTests
             launcher,
             () => effectiveSettings,
             _ => dirAccessor(),
-            clock ?? (() => FixedNow));
+            clock ?? (() => FixedNow),
+            qrAutoReadUpdater);
     }
 
     private static WorkspaceItem CreateItem(string filePath, string title, DateTimeOffset capturedAt)
