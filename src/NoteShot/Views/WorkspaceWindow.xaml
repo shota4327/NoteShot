@@ -6,7 +6,7 @@
         Title="NoteShot"
         Width="680"
         Height="460"
-        MinWidth="480"
+        MinWidth="580"
         MinHeight="420"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -101,6 +101,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="RootBorder"
                                 Background="{TemplateBinding Background}"
+                                CornerRadius="9,0,0,9"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
@@ -120,6 +121,27 @@
 
         <Style x:Key="WorkspaceSplitDropdownButtonStyle" TargetType="Button" BasedOn="{StaticResource WorkspaceSplitMainButtonStyle}">
             <Setter Property="Padding" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="0,9,9,0"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF0369A1" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF075985" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="WorkspaceSquareCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource WorkspaceSquareActionButtonStyle}">
@@ -150,12 +172,43 @@
             </Setter>
         </Style>
 
-        <Style x:Key="InvisibleResizeThumbStyle" TargetType="Thumb">
-            <Setter Property="Background" Value="Transparent" />
+        <Style x:Key="WorkspaceSquareQrToggleButtonStyle" TargetType="Button" BasedOn="{StaticResource WorkspaceSquareActionButtonStyle}">
+            <Setter Property="Foreground" Value="#FF94A3B8" />
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Thumb">
-                        <Border Background="Transparent" />
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF334155" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#8838BDF8" />
+                                <Setter Property="Foreground" Value="#FFE2E8F0" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsQrAutoReadEnabled}" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF172554" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#FF38BDF8" />
+                                <Setter Property="Foreground" Value="#FFF8FAFC" />
+                            </DataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsQrAutoReadEnabled}" Value="True" />
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF1E3A8A" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#FF7DD3FC" />
+                            </MultiDataTrigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -274,23 +327,29 @@
                                 PreviewMouseLeftButtonUp="OnThumbnailCardMouseLeftButtonUp"
                                 PreviewMouseRightButtonDown="OnThumbnailCardMouseRightButtonDown">
                             <Border.ContextMenu>
-                                <ContextMenu Opened="OnCardContextMenuOpened"
+                                <ContextMenu Style="{StaticResource ModernDarkContextMenuStyle}"
+                                             Opened="OnCardContextMenuOpened"
                                              Closed="OnCardContextMenuClosed">
                                     <MenuItem Header="既定ビューアーで開く (Enter)"
+                                              Style="{StaticResource ModernDarkMenuItemStyle}"
                                               Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                     <MenuItem Header="クリップボードへコピー (Ctrl+C)"
+                                              Style="{StaticResource ModernDarkMenuItemStyle}"
                                               Command="{Binding PlacementTarget.Tag.CopyImageCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                    <Separator />
+                                    <Separator Style="{StaticResource ModernDarkMenuSeparatorStyle}" />
                                     <MenuItem Header="名前を変更 (F2)"
+                                              Style="{StaticResource ModernDarkMenuItemStyle}"
                                               Command="{Binding PlacementTarget.Tag.BeginRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                     <MenuItem Header="エクスプローラーで表示"
+                                              Style="{StaticResource ModernDarkMenuItemStyle}"
                                               Command="{Binding PlacementTarget.Tag.RevealInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                    <Separator />
+                                    <Separator Style="{StaticResource ModernDarkMenuSeparatorStyle}" />
                                     <MenuItem Header="削除 (Del)"
+                                              Style="{StaticResource ModernDarkMenuItemStyle}"
                                               Command="{Binding PlacementTarget.Tag.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                 </ContextMenu>
@@ -413,8 +472,7 @@
         <Border x:Name="WindowSurfaceBorder"
                 Background="Transparent"
                 CornerRadius="12"
-                ClipToBounds="True"
-                MouseLeftButtonDown="OnSurfaceMouseLeftButtonDown">
+                ClipToBounds="True">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
@@ -561,7 +619,7 @@
                     </Border>
                 </Grid>
 
-                <!-- 下部アクションボタンバー（左詰め:「キャプチャ」「フォルダを開く」、右詰め:「設定」「閉じる」） -->
+                <!-- 下部アクションボタンバー（左詰め:「キャプチャ」「フォルダを開く」、右詰め:「QR読取」「設定」「閉じる」） -->
                 <Border Grid.Row="1"
                         Background="#CC111827"
                         BorderBrush="#2E94A3B8"
@@ -625,17 +683,60 @@
                                             ToolTip="遅延キャプチャの秒数を選択">
                                         <Button.ContextMenu>
                                             <ContextMenu x:Name="CaptureDelayContextMenu"
+                                                         Style="{StaticResource ModernDarkContextMenuStyle}"
                                                          Opened="OnCardContextMenuOpened"
                                                          Closed="OnCardContextMenuClosed">
                                                 <MenuItem Header="3秒後にキャプチャ"
                                                           Tag="3"
-                                                          Click="OnCaptureDelayMenuItemClick" />
+                                                          Style="{StaticResource ModernDarkMenuItemStyle}"
+                                                          Click="OnCaptureDelayMenuItemClick">
+                                                    <MenuItem.Icon>
+                                                        <Path Data="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,6 V12 L16,14"
+                                                              Stroke="#FF38BDF8"
+                                                              StrokeThickness="1.8"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round"
+                                                              StrokeLineJoin="Round"
+                                                              Fill="Transparent"
+                                                              Width="14"
+                                                              Height="14"
+                                                              Stretch="Uniform" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
                                                 <MenuItem Header="5秒後にキャプチャ"
                                                           Tag="5"
-                                                          Click="OnCaptureDelayMenuItemClick" />
+                                                          Style="{StaticResource ModernDarkMenuItemStyle}"
+                                                          Click="OnCaptureDelayMenuItemClick">
+                                                    <MenuItem.Icon>
+                                                        <Path Data="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,6 V12 L16,14"
+                                                              Stroke="#FF38BDF8"
+                                                              StrokeThickness="1.8"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round"
+                                                              StrokeLineJoin="Round"
+                                                              Fill="Transparent"
+                                                              Width="14"
+                                                              Height="14"
+                                                              Stretch="Uniform" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
                                                 <MenuItem Header="10秒後にキャプチャ"
                                                           Tag="10"
-                                                          Click="OnCaptureDelayMenuItemClick" />
+                                                          Style="{StaticResource ModernDarkMenuItemStyle}"
+                                                          Click="OnCaptureDelayMenuItemClick">
+                                                    <MenuItem.Icon>
+                                                        <Path Data="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,6 V12 L16,14"
+                                                              Stroke="#FF38BDF8"
+                                                              StrokeThickness="1.8"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round"
+                                                              StrokeLineJoin="Round"
+                                                              Fill="Transparent"
+                                                              Width="14"
+                                                              Height="14"
+                                                              Stretch="Uniform" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                         <Path Data="M0,0 L10,0 L5,6 Z"
@@ -676,6 +777,39 @@
                         <StackPanel Grid.Column="2"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center">
+                            <Button Command="{Binding ToggleQrAutoReadCommand}"
+                                    Style="{StaticResource WorkspaceSquareQrToggleButtonStyle}"
+                                    Margin="0,0,12,0"
+                                    ToolTip="{Binding QrAutoReadToolTipText}">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Data="M3,3 H9 V9 H3 Z M5.5,5.5 H6.5 V6.5 H5.5 Z M15,3 H21 V9 H15 Z M17.5,5.5 H18.5 V6.5 H17.5 Z M3,15 H9 V21 H3 Z M5.5,17.5 H6.5 V18.5 H5.5 Z M14,14 H17 V17 H14 Z M19,14 H21 M14,20 H17 M19,18 V21 H21"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Fill="Transparent"
+                                          Width="28"
+                                          Height="28"
+                                          Stretch="Uniform"
+                                          HorizontalAlignment="Center"
+                                          Margin="0,0,0,7">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Stroke" Value="#FF94A3B8" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsQrAutoReadEnabled}" Value="True">
+                                                        <Setter Property="Stroke" Value="#FF38BDF8" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                    <TextBlock Text="{Binding QrAutoReadButtonLabel}"
+                                               HorizontalAlignment="Center"
+                                               TextAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
                             <Button Command="{Binding RequestOpenSettingsCommand}"
                                     Style="{StaticResource WorkspaceSquareActionButtonStyle}"
                                     Margin="0,0,12,0"
@@ -721,39 +855,5 @@
                 </Border>
             </Grid>
         </Border>
-
-        <!-- 非侵入型リサイズハンドル -->
-        <Thumb Height="5" VerticalAlignment="Top" Margin="10,0,10,0" Cursor="SizeNS"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnTopResizeDragDelta" />
-        <Thumb Height="5" VerticalAlignment="Bottom" Margin="10,0,10,0" Cursor="SizeNS"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnBottomResizeDragDelta" />
-        <Thumb Width="5" HorizontalAlignment="Left" Margin="0,10,0,10" Cursor="SizeWE"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnLeftResizeDragDelta" />
-        <Thumb Width="5" HorizontalAlignment="Right" Margin="0,10,0,10" Cursor="SizeWE"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnRightResizeDragDelta" />
-        <Thumb Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="SizeNWSE"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnTopLeftResizeDragDelta" />
-        <Thumb Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="SizeNESW"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnTopRightResizeDragDelta" />
-        <Thumb Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Bottom" Cursor="SizeNESW"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnBottomLeftResizeDragDelta" />
-        <Thumb Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
-               Style="{StaticResource InvisibleResizeThumbStyle}"
-               DragStarted="OnResizeThumbDragStarted" DragCompleted="OnResizeThumbDragCompleted"
-               DragDelta="OnBottomRightResizeDragDelta" />
     </Grid>
 </Window>

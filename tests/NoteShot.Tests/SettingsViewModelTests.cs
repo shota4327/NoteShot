@@ -58,6 +58,12 @@ public sealed class SettingsViewModelTests
         Assert.False(vm.EnableWorkspaceAutoHide);
         Assert.Equal("20261213_NoteShot.jpg", vm.FileNamePreview);
         Assert.Equal(Path.GetFullPath(@"C:\NoteShot\MyShots"), vm.ResolvedSaveDirectoryPreview);
+        Assert.True(vm.HotkeyRegionEnabled);
+        Assert.True(vm.HotkeyActiveWindowEnabled);
+        Assert.False(vm.HotkeyFullScreenEnabled);
+        Assert.False(vm.HotkeyLastRegionEnabled);
+        Assert.False(vm.HotkeyDelayedCaptureEnabled);
+        Assert.False(vm.HotkeyOpenWorkspaceEnabled);
     }
 
     /// <summary>
@@ -112,6 +118,9 @@ public sealed class SettingsViewModelTests
         vm.LimitHistoryCount = true;
         vm.MaxHistoryCountText = "120";
         vm.EnableWorkspaceAutoHide = false;
+        vm.HotkeyRegionEnabled = false;
+        vm.HotkeyFullScreenEnabled = true;
+        vm.HotkeyOpenWorkspaceEnabled = true;
         vm.UpdateHotkey(CaptureMode.Region, "Ctrl+Alt+R");
 
         vm.SaveCommand.Execute(null);
@@ -126,6 +135,12 @@ public sealed class SettingsViewModelTests
         Assert.Equal(120, appliedSettings.MaxHistoryCount);
         Assert.Null(appliedSettings.MaxHistoryDays);
         Assert.False(appliedSettings.EnableWorkspaceAutoHide);
+        Assert.False(appliedSettings.Hotkeys.RegionEnabled);
+        Assert.True(appliedSettings.Hotkeys.ActiveWindowEnabled);
+        Assert.True(appliedSettings.Hotkeys.FullScreenEnabled);
+        Assert.False(appliedSettings.Hotkeys.LastRegionEnabled);
+        Assert.False(appliedSettings.Hotkeys.DelayedCaptureEnabled);
+        Assert.True(appliedSettings.Hotkeys.OpenWorkspaceEnabled);
         Assert.Equal("Ctrl+Alt+R", appliedSettings.Hotkeys.Region);
         Assert.False(vm.HasError);
         Assert.Equal("警告テスト", vm.WarningMessage);
@@ -168,7 +183,10 @@ public sealed class SettingsViewModelTests
             MaxHistoryCount = 30,
             Hotkeys = new HotkeySettings
             {
+                RegionEnabled = false,
                 Region = "Ctrl+Alt+1",
+                FullScreenEnabled = true,
+                OpenWorkspaceEnabled = true,
                 OpenWorkspace = "Ctrl+Alt+2"
             }
         };
@@ -190,6 +208,12 @@ public sealed class SettingsViewModelTests
         Assert.True(vm.EnableWorkspaceAutoHide);
         Assert.False(vm.LimitHistoryCount);
         Assert.False(vm.LimitHistoryDays);
+        Assert.True(vm.HotkeyRegionEnabled);
+        Assert.True(vm.HotkeyActiveWindowEnabled);
+        Assert.False(vm.HotkeyFullScreenEnabled);
+        Assert.False(vm.HotkeyLastRegionEnabled);
+        Assert.False(vm.HotkeyDelayedCaptureEnabled);
+        Assert.False(vm.HotkeyOpenWorkspaceEnabled);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, vm.HotkeyOpenWorkspace);
         Assert.False(vm.HasError);
     }
@@ -217,7 +241,7 @@ public sealed class SettingsViewModelTests
     }
 
     /// <summary>
-    /// <see cref="AppSettings.Clone"/> がネストされたホットキーとウィンドウ位置を独立して複製することを検証します。
+    /// <see cref="AppSettings.Clone"/> がネストされたホットキー設定を独立して複製することを検証します。
     /// </summary>
     [Fact]
     public void AppSettingsClone_CreatesIndependentDeepCopy()
@@ -226,7 +250,6 @@ public sealed class SettingsViewModelTests
         {
             SaveDirectory = "TestDir",
             EnableWorkspaceAutoHide = false,
-            WorkspaceWindowBounds = new WorkspaceWindowBounds(10, 20, 500, 450),
             Hotkeys = new HotkeySettings { Region = "Ctrl+Alt+R" }
         };
 
@@ -238,7 +261,28 @@ public sealed class SettingsViewModelTests
         Assert.Equal("TestDir", original.SaveDirectory);
         Assert.False(original.EnableWorkspaceAutoHide);
         Assert.Equal("Ctrl+Alt+R", original.Hotkeys.Region);
-        Assert.Equal(original.WorkspaceWindowBounds, copy.WorkspaceWindowBounds);
         Assert.NotSame(original.Hotkeys, copy.Hotkeys);
+    }
+
+    /// <summary>
+    /// 設定画面に表示するバージョン文字列と使用中設定ファイル名が正しく公開されることを検証します。
+    /// </summary>
+    [Fact]
+    public void VersionAndSettingsFileProperties_ExposeExpectedValues()
+    {
+        SettingsViewModel explicitVm = new(
+            AppSettings.CreateDefault(),
+            isStartupRegistered: false,
+            s => s.SaveDirectory,
+            _ => new SettingsApplyResult(true),
+            appVersionText: "v1.0.0",
+            settingsFileName: "settings.TEST-PC.json");
+
+        Assert.Equal("v1.0.0", explicitVm.AppVersionText);
+        Assert.Equal("settings.TEST-PC.json", explicitVm.SettingsFileNameText);
+
+        SettingsViewModel defaultVm = CreateViewModel();
+        Assert.Equal(AppVersionProvider.GetDisplayVersion(), defaultVm.AppVersionText);
+        Assert.Equal(SettingsService.BuildMachineSettingsFileName(), defaultVm.SettingsFileNameText);
     }
 }

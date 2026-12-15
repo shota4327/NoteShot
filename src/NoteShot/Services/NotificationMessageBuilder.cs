@@ -40,7 +40,7 @@ public static class NotificationMessageBuilder
 
         return new AlertNotification(
             AlertSeverity.Warning,
-            "一部のホットキーを登録できませんでした",
+            "一部のショートカットキーを登録できませんでした",
             $"他アプリとの競合等により使用できません: {itemsSummary}",
             openSettingsAction is not null ? "設定を開く" : null,
             openSettingsAction);
@@ -66,7 +66,7 @@ public static class NotificationMessageBuilder
 
         var lines = new List<string>(items.Count + 1)
         {
-            "設定は保存されましたが、一部のホットキーを登録できませんでした（他アプリと競合している可能性があります）。"
+            "設定は保存されましたが、一部のショートカットキーを登録できませんでした（他アプリと競合している可能性があります）。"
         };
 
         foreach (string item in items)

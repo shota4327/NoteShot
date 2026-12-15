@@ -42,7 +42,7 @@ public sealed class NotificationMessageBuilderTests
 
         Assert.NotNull(withAction);
         Assert.Equal(AlertSeverity.Warning, withAction.Severity);
-        Assert.Equal("一部のホットキーを登録できませんでした", withAction.Title);
+        Assert.Equal("一部のショートカットキーを登録できませんでした", withAction.Title);
         Assert.Contains("領域指定 (PrintScreen)", withAction.Message);
         Assert.Equal("設定を開く", withAction.ActionLabel);
         Assert.NotNull(withAction.ActionCallback);
@@ -121,6 +121,7 @@ public sealed class NotificationMessageBuilderTests
 
         Assert.NotNull(message);
         Assert.Contains("設定は保存されましたが", message);
+        Assert.Contains("ショートカットキー", message);
         Assert.Contains("・ワークスペース開閉 (Ctrl+Alt+H)", message);
     }
 

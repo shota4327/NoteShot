@@ -1,35 +1,39 @@
 using NoteShot.Models;
+using WpfPoint = System.Windows.Point;
 using WpfRect = System.Windows.Rect;
 
 namespace NoteShot.Services;
 
 /// <summary>
-/// 記憶されたワークスペースウィンドウの位置・サイズを現在のマルチモニター作業領域へ安全に復元・配置する純粋計算クラスです。
+/// ワークスペースウィンドウを現在のモニター作業領域の右下初期位置へ安全に配置する純粋計算クラスです。
 /// </summary>
 public static class WorkspaceWindowBoundsCalculator
 {
     /// <summary>
-    /// 記憶されたウィンドウ位置を有効とみなすために必要な最低可視交差幅・高さ（DIP）。
-    /// </summary>
-    public const double MinimumVisibleIntersectionDip = 80.0;
-
-    /// <summary>
-    /// 初回配置時に作業領域の右下から空ける論理余白（DIP）。
+    /// 右下固定配置時に作業領域の端から空ける論理余白（DIP）。
     /// </summary>
     public const double DefaultPlacementMarginDip = 20.0;
+
+    /// <summary>
+    /// モダンコンテキストメニューのドロップシャドウ用外側余白（DIP）。
+    /// </summary>
+    public const double ContextMenuShadowMarginDip = 10.0;
+
+    /// <summary>
+    /// 遅延キャプチャメニューと対象ボタン間の垂直ギャップ（DIP）。
+    /// </summary>
+    public const double DelayMenuVerticalGapDip = 6.0;
 
     private const double FallbackLeftDip = 100.0;
     private const double FallbackTopDip = 100.0;
 
     /// <summary>
-    /// 記憶済み矩形と現在のモニター一覧から、実際に適用すべき安全なウィンドウ位置・サイズ（DIP）を決定します。
+    /// 現在のモニター一覧から、ワークスペースウィンドウを配置すべき作業領域右下の矩形（DIP）を算出します。
     /// </summary>
-    /// <param name="savedBounds">設定ファイルから読み込んだ記憶済み矩形（未保存時は <see langword="null"/>）。</param>
     /// <param name="monitors">現在接続されているモニター一覧。</param>
-    /// <param name="preferredMonitor">初回配置や画面外フォールバック時に優先するモニター（省略時はプライマリ）。</param>
-    /// <returns>作業領域内へ収まる安全なウィンドウ矩形。</returns>
-    public static WorkspaceWindowBounds ResolvePlacement(
-        WorkspaceWindowBounds? savedBounds,
+    /// <param name="preferredMonitor">優先するモニター（省略時はプライマリモニター）。</param>
+    /// <returns>作業領域右下に収まる安全なウィンドウ矩形。</returns>
+    public static WorkspaceWindowBounds CalculateBottomRightPlacement(
         IReadOnlyList<MonitorInfo> monitors,
         MonitorInfo? preferredMonitor = null)
     {
@@ -45,64 +49,57 @@ public static class WorkspaceWindowBoundsCalculator
         }
 
         MonitorInfo referenceMonitor = monitors.FirstOrDefault(static m => m.IsPrimary) ?? monitors[0];
-        MonitorInfo fallbackMonitor = preferredMonitor ?? referenceMonitor;
-
-        if (savedBounds is not null && savedBounds.IsValid())
-        {
-            WpfRect? matchedWorkArea = FindBestMatchingWorkArea(savedBounds, monitors, referenceMonitor);
-            if (matchedWorkArea.HasValue)
-            {
-                return ClampToWorkArea(savedBounds, matchedWorkArea.Value);
-            }
-        }
-
-        WpfRect fallbackWorkArea = ToWorkAreaDip(fallbackMonitor, referenceMonitor);
-        return CreateBottomRightDefault(fallbackWorkArea);
+        MonitorInfo targetMonitor = preferredMonitor ?? referenceMonitor;
+        WpfRect workArea = ToWorkAreaDip(targetMonitor, referenceMonitor);
+        return CreateBottomRightDefault(workArea);
     }
 
-    private static WpfRect? FindBestMatchingWorkArea(
-        WorkspaceWindowBounds savedBounds,
-        IReadOnlyList<MonitorInfo> monitors,
-        MonitorInfo referenceMonitor)
+    /// <summary>
+    /// 対象コントロールの左端とポップアップの見た目上の左端を揃えつつ、上側へ表示するカスタムポップアップオフセット（物理 px）を算出します。
+    /// </summary>
+    /// <param name="popupHeightPx">ポップアップ全体の高さ（物理 px）。</param>
+    /// <param name="dpiScaleX">ウィンドウの水平 DPI スケール比。</param>
+    /// <param name="dpiScaleY">ウィンドウの垂直 DPI スケール比。</param>
+    /// <param name="shadowMarginDip">影用の外側透明余白（DIP）。</param>
+    /// <param name="verticalGapDip">ボタン上端とメニュー下端の間隔（DIP）。</param>
+    /// <returns>WPF <c>CustomPopupPlacement</c> 用の相対座標（物理 px）。</returns>
+    public static WpfPoint CalculateAboveTargetLeftAlignedOffset(
+        double popupHeightPx,
+        double dpiScaleX,
+        double dpiScaleY,
+        double shadowMarginDip = ContextMenuShadowMarginDip,
+        double verticalGapDip = DelayMenuVerticalGapDip)
     {
-        var savedRect = new WpfRect(savedBounds.Left, savedBounds.Top, savedBounds.Width, savedBounds.Height);
-        WpfRect? bestWorkArea = null;
-        double maxArea = 0.0;
+        double safeScaleX = dpiScaleX > 0 ? dpiScaleX : 1.0;
+        double safeScaleY = dpiScaleY > 0 ? dpiScaleY : 1.0;
 
-        foreach (MonitorInfo monitor in monitors)
-        {
-            WpfRect workArea = ToWorkAreaDip(monitor, referenceMonitor);
-            WpfRect intersection = WpfRect.Intersect(savedRect, workArea);
-            if (intersection.IsEmpty
-                || intersection.Width < MinimumVisibleIntersectionDip
-                || intersection.Height < MinimumVisibleIntersectionDip)
-            {
-                continue;
-            }
-
-            double area = intersection.Width * intersection.Height;
-            if (area > maxArea)
-            {
-                maxArea = area;
-                bestWorkArea = workArea;
-            }
-        }
-
-        return bestWorkArea;
+        double x = -shadowMarginDip * safeScaleX;
+        double y = -popupHeightPx + ((shadowMarginDip - verticalGapDip) * safeScaleY);
+        return new WpfPoint(x, y);
     }
 
-    private static WorkspaceWindowBounds ClampToWorkArea(WorkspaceWindowBounds bounds, WpfRect workArea)
+    /// <summary>
+    /// 対象コントロールの左端とポップアップの見た目上の左端を揃えつつ、下側へフォールバック表示するカスタムポップアップオフセット（物理 px）を算出します。
+    /// </summary>
+    /// <param name="targetHeightPx">対象コントロールの高さ（物理 px）。</param>
+    /// <param name="dpiScaleX">ウィンドウの水平 DPI スケール比。</param>
+    /// <param name="dpiScaleY">ウィンドウの垂直 DPI スケール比。</param>
+    /// <param name="shadowMarginDip">影用の外側透明余白（DIP）。</param>
+    /// <param name="verticalGapDip">ボタン下端とメニュー上端の間隔（DIP）。</param>
+    /// <returns>WPF <c>CustomPopupPlacement</c> 用の相対座標（物理 px）。</returns>
+    public static WpfPoint CalculateBelowTargetLeftAlignedOffset(
+        double targetHeightPx,
+        double dpiScaleX,
+        double dpiScaleY,
+        double shadowMarginDip = ContextMenuShadowMarginDip,
+        double verticalGapDip = DelayMenuVerticalGapDip)
     {
-        double width = ClampSize(bounds.Width, WorkspaceWindowBounds.MinWidth, workArea.Width);
-        double height = ClampSize(bounds.Height, WorkspaceWindowBounds.MinHeight, workArea.Height);
+        double safeScaleX = dpiScaleX > 0 ? dpiScaleX : 1.0;
+        double safeScaleY = dpiScaleY > 0 ? dpiScaleY : 1.0;
 
-        double maxLeft = Math.Max(workArea.Left, workArea.Right - width);
-        double maxTop = Math.Max(workArea.Top, workArea.Bottom - height);
-
-        double left = Math.Clamp(bounds.Left, workArea.Left, maxLeft);
-        double top = Math.Clamp(bounds.Top, workArea.Top, maxTop);
-
-        return new WorkspaceWindowBounds(left, top, width, height);
+        double x = -shadowMarginDip * safeScaleX;
+        double y = targetHeightPx - ((shadowMarginDip - verticalGapDip) * safeScaleY);
+        return new WpfPoint(x, y);
     }
 
     private static WorkspaceWindowBounds CreateBottomRightDefault(WpfRect workArea)

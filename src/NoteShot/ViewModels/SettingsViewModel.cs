@@ -89,19 +89,37 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _copyImageToClipboard = true;
 
     [ObservableProperty]
+    private bool _hotkeyRegionEnabled = true;
+
+    [ObservableProperty]
     private string _hotkeyRegion = HotkeySettings.DefaultRegion;
+
+    [ObservableProperty]
+    private bool _hotkeyActiveWindowEnabled = true;
 
     [ObservableProperty]
     private string _hotkeyActiveWindow = HotkeySettings.DefaultActiveWindow;
 
     [ObservableProperty]
+    private bool _hotkeyFullScreenEnabled;
+
+    [ObservableProperty]
     private string _hotkeyFullScreen = HotkeySettings.DefaultFullScreen;
+
+    [ObservableProperty]
+    private bool _hotkeyLastRegionEnabled;
 
     [ObservableProperty]
     private string _hotkeyLastRegion = HotkeySettings.DefaultLastRegion;
 
     [ObservableProperty]
+    private bool _hotkeyDelayedCaptureEnabled;
+
+    [ObservableProperty]
     private string _hotkeyDelayedCapture = HotkeySettings.DefaultDelayedCapture;
+
+    [ObservableProperty]
+    private bool _hotkeyOpenWorkspaceEnabled;
 
     [ObservableProperty]
     private string _hotkeyOpenWorkspace = HotkeySettings.DefaultOpenWorkspace;
@@ -141,20 +159,41 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <param name="saveDirectoryResolver">保存先フォルダ絶対パス解決関数。</param>
     /// <param name="applySettingsCallback">保存およびアプリ全体への即時反映コールバック。</param>
     /// <param name="clock">ファイル名プレビュー用の時刻取得関数（テスト差し替え用）。</param>
+    /// <param name="appVersionText">設定画面に表示するアプリバージョン表記（省略時はアセンブリから自動取得）。</param>
+    /// <param name="settingsFileName">現在使用中の設定ファイル名（省略時は PC 名から自動生成）。</param>
     public SettingsViewModel(
         AppSettings initialSettings,
         bool isStartupRegistered,
         Func<AppSettings, string> saveDirectoryResolver,
         Func<AppSettings, SettingsApplyResult> applySettingsCallback,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        string? appVersionText = null,
+        string? settingsFileName = null)
     {
         ArgumentNullException.ThrowIfNull(initialSettings);
         _saveDirectoryResolver = saveDirectoryResolver ?? throw new ArgumentNullException(nameof(saveDirectoryResolver));
         _applySettingsCallback = applySettingsCallback ?? throw new ArgumentNullException(nameof(applySettingsCallback));
         _clock = clock ?? (() => DateTimeOffset.Now);
 
+        AppVersionText = string.IsNullOrWhiteSpace(appVersionText)
+            ? AppVersionProvider.GetDisplayVersion()
+            : appVersionText.Trim();
+        SettingsFileNameText = string.IsNullOrWhiteSpace(settingsFileName)
+            ? SettingsService.BuildMachineSettingsFileName()
+            : settingsFileName.Trim();
+
         LoadFromSettings(initialSettings, isStartupRegistered);
     }
+
+    /// <summary>
+    /// 設定画面内に表示する現在のアプリケーションバージョン文字列（例: <c>v1.0.0</c>）を取得します。
+    /// </summary>
+    public string AppVersionText { get; }
+
+    /// <summary>
+    /// 現在使用中の PC 別設定ファイル名（例: <c>settings.PC名.json</c>）を取得します。
+    /// </summary>
+    public string SettingsFileNameText { get; }
 
     /// <summary>
     /// 設定画面を閉じるよう View へ要求するイベント（引数は保存完了時 <see langword="true"/>、キャンセル時 <see langword="false"/>）。
@@ -502,11 +541,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         EnableQrAutoRead = normalized.EnableQrAutoRead;
         CopyImageToClipboard = normalized.CopyImageToClipboard;
 
+        HotkeyRegionEnabled = normalized.Hotkeys.RegionEnabled;
         HotkeyRegion = normalized.Hotkeys.Region;
+        HotkeyActiveWindowEnabled = normalized.Hotkeys.ActiveWindowEnabled;
         HotkeyActiveWindow = normalized.Hotkeys.ActiveWindow;
+        HotkeyFullScreenEnabled = normalized.Hotkeys.FullScreenEnabled;
         HotkeyFullScreen = normalized.Hotkeys.FullScreen;
+        HotkeyLastRegionEnabled = normalized.Hotkeys.LastRegionEnabled;
         HotkeyLastRegion = normalized.Hotkeys.LastRegion;
+        HotkeyDelayedCaptureEnabled = normalized.Hotkeys.DelayedCaptureEnabled;
         HotkeyDelayedCapture = normalized.Hotkeys.DelayedCapture;
+        HotkeyOpenWorkspaceEnabled = normalized.Hotkeys.OpenWorkspaceEnabled;
         HotkeyOpenWorkspace = normalized.Hotkeys.OpenWorkspace;
         UseLowLevelKeyboardHook = normalized.Hotkeys.UseLowLevelKeyboardHook;
 
@@ -522,11 +567,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         return new HotkeySettings
         {
+            RegionEnabled = HotkeyRegionEnabled,
             Region = HotkeyRegion.Trim(),
+            ActiveWindowEnabled = HotkeyActiveWindowEnabled,
             ActiveWindow = HotkeyActiveWindow.Trim(),
+            FullScreenEnabled = HotkeyFullScreenEnabled,
             FullScreen = HotkeyFullScreen.Trim(),
+            LastRegionEnabled = HotkeyLastRegionEnabled,
             LastRegion = HotkeyLastRegion.Trim(),
+            DelayedCaptureEnabled = HotkeyDelayedCaptureEnabled,
             DelayedCapture = HotkeyDelayedCapture.Trim(),
+            OpenWorkspaceEnabled = HotkeyOpenWorkspaceEnabled,
             OpenWorkspace = HotkeyOpenWorkspace.Trim(),
             UseLowLevelKeyboardHook = UseLowLevelKeyboardHook
         };

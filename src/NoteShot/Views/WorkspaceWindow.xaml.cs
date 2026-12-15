@@ -10,7 +10,6 @@ using System.Windows.Threading;
 using NoteShot.Models;
 using NoteShot.Services;
 using NoteShot.ViewModels;
-using WpfButtonBase = System.Windows.Controls.Primitives.ButtonBase;
 using WpfCleanUpVirtualizedItemEventArgs = System.Windows.Controls.CleanUpVirtualizedItemEventArgs;
 using WpfDataFormats = System.Windows.DataFormats;
 using WpfDataObject = System.Windows.DataObject;
@@ -21,7 +20,7 @@ using WpfMenuItem = System.Windows.Controls.MenuItem;
 using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
 using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
 using WpfPoint = System.Windows.Point;
-using WpfScrollBar = System.Windows.Controls.Primitives.ScrollBar;
+using WpfSize = System.Windows.Size;
 using WpfTextBox = System.Windows.Controls.TextBox;
 using WpfVirtualizingStackPanel = System.Windows.Controls.VirtualizingStackPanel;
 using WpfWindow = System.Windows.Window;
@@ -39,8 +38,6 @@ public partial class WorkspaceWindow : WpfWindow
 
     private readonly WorkspaceViewModel _viewModel;
     private readonly DpiCoordinateService _dpiCoordinateService;
-    private readonly Func<WorkspaceWindowBounds?> _savedBoundsAccessor;
-    private readonly Action<WorkspaceWindowBounds> _boundsSaver;
     private readonly DispatcherTimer _watcherDebounceTimer;
     private readonly DispatcherTimer _autoHideDelayTimer;
     private readonly DispatcherTimer _feedbackClearTimer;
@@ -54,7 +51,6 @@ public partial class WorkspaceWindow : WpfWindow
     private volatile bool _isVisibleState;
     private bool _isContextMenuOpen;
     private bool _isDragging;
-    private bool _hasInitializedBounds;
     private bool _isCleanedUp;
 
     /// <summary>
@@ -72,18 +68,12 @@ public partial class WorkspaceWindow : WpfWindow
     /// </summary>
     /// <param name="viewModel">ワークスペース ViewModel。</param>
     /// <param name="dpiCoordinateService">モニター配置計算用 DPI 座標サービス。</param>
-    /// <param name="savedBoundsAccessor">記憶済みウィンドウ矩形の取得関数。</param>
-    /// <param name="boundsSaver">ウィンドウ矩形の永続化コールバック。</param>
     public WorkspaceWindow(
         WorkspaceViewModel viewModel,
-        DpiCoordinateService dpiCoordinateService,
-        Func<WorkspaceWindowBounds?> savedBoundsAccessor,
-        Action<WorkspaceWindowBounds> boundsSaver)
+        DpiCoordinateService dpiCoordinateService)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _dpiCoordinateService = dpiCoordinateService ?? throw new ArgumentNullException(nameof(dpiCoordinateService));
-        _savedBoundsAccessor = savedBoundsAccessor ?? throw new ArgumentNullException(nameof(savedBoundsAccessor));
-        _boundsSaver = boundsSaver ?? throw new ArgumentNullException(nameof(boundsSaver));
 
         InitializeComponent();
         DataContext = _viewModel;
@@ -115,12 +105,12 @@ public partial class WorkspaceWindow : WpfWindow
     }
 
     /// <summary>
-    /// ウィンドウを表示状態にし、最新の履歴と位置を適用して最前面へアクティブ化します。
+    /// ウィンドウを表示状態にし、最新の履歴と右下の初期位置を適用して最前面へアクティブ化します。
     /// </summary>
     public void ShowAndActivate()
     {
         ResetOpacityAndStopAutoHide();
-        EnsurePlacementRestored();
+        ApplyDefaultPlacement();
         EnsureDirectoryWatcherStarted();
 
         if (!IsVisible)
@@ -140,7 +130,7 @@ public partial class WorkspaceWindow : WpfWindow
         bool wasTopmost = Topmost;
         Topmost = true;
         Topmost = wasTopmost;
-        _viewModel.SyncAutoHideSetting();
+        _viewModel.SyncSettings();
         Focus();
 
         ScheduleAutoHideIfEligible();
@@ -193,7 +183,7 @@ public partial class WorkspaceWindow : WpfWindow
             return;
         }
 
-        _viewModel.SyncAutoHideSetting();
+        _viewModel.SyncSettings();
 
         if (!_isVisibleState)
         {
@@ -214,13 +204,13 @@ public partial class WorkspaceWindow : WpfWindow
     }
 
     /// <summary>
-    /// ワークスペースの表示／非表示をトグルします。表示中の場合は位置を保存して格納します。
+    /// ワークスペースの表示／非表示をトグルします。表示中の場合はトレイへ格納します。
     /// </summary>
     public void ToggleVisibility()
     {
         if (IsVisible && WindowState != WindowState.Minimized && IsActive)
         {
-            HideAndSaveBounds();
+            HideWorkspace();
             return;
         }
 
@@ -228,7 +218,7 @@ public partial class WorkspaceWindow : WpfWindow
     }
 
     /// <summary>
-    /// 現在のウィンドウ位置・サイズを保存し、監視リソースとタイマーを解放します。
+    /// 監視リソースとタイマーを解放します。
     /// </summary>
     public void Cleanup()
     {
@@ -239,7 +229,6 @@ public partial class WorkspaceWindow : WpfWindow
 
         _isCleanedUp = true;
         ResetOpacityAndStopAutoHide();
-        PersistCurrentBounds();
 
         _autoHideDelayTimer.Tick -= OnAutoHideDelayTimerTick;
         _feedbackClearTimer.Stop();
@@ -255,6 +244,7 @@ public partial class WorkspaceWindow : WpfWindow
         _viewModel.LocalFileChanged -= OnViewModelLocalFileChanged;
         _viewModel.FeedbackRaised -= OnViewModelFeedbackRaised;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        CaptureDelayContextMenu.CustomPopupPlacementCallback = null;
         WpfVirtualizingStackPanel.RemoveCleanUpVirtualizedItemHandler(RowsItemsControl, OnRowsCleanUpVirtualizedItem);
 
         _watcherCoalescer.ClearPendingChanges();
@@ -268,7 +258,7 @@ public partial class WorkspaceWindow : WpfWindow
         if (!AllowClose)
         {
             e.Cancel = true;
-            HideAndSaveBounds();
+            HideWorkspace();
             return;
         }
 
@@ -276,28 +266,49 @@ public partial class WorkspaceWindow : WpfWindow
         base.OnClosing(e);
     }
 
-    private void HideAndSaveBounds()
+    private void HideWorkspace()
     {
         ResetOpacityAndStopAutoHide();
         _feedbackClearTimer.Stop();
         _viewModel.ClearFeedback();
         _viewModel.ResetPin();
         _viewModel.CancelRename();
-        PersistCurrentBounds();
         Hide();
     }
 
     private void OnCloseButtonClick(object sender, RoutedEventArgs e)
     {
-        HideAndSaveBounds();
+        HideWorkspace();
     }
 
     private void OnCaptureDelayDropdownButtonClick(object sender, RoutedEventArgs e)
     {
         PauseAutoHideAndRestoreOpacity();
-        CaptureDelayContextMenu.PlacementTarget = CaptureDelayDropdownButton;
-        CaptureDelayContextMenu.Placement = PlacementMode.Top;
+        CaptureDelayContextMenu.PlacementTarget = CaptureSplitButtonContainer;
+        CaptureDelayContextMenu.Placement = PlacementMode.Custom;
+        CaptureDelayContextMenu.HorizontalOffset = 0;
+        CaptureDelayContextMenu.VerticalOffset = 0;
+        CaptureDelayContextMenu.CustomPopupPlacementCallback = PlaceCaptureDelayContextMenu;
         CaptureDelayContextMenu.IsOpen = true;
+    }
+
+    private CustomPopupPlacement[] PlaceCaptureDelayContextMenu(WpfSize popupSize, WpfSize targetSize, WpfPoint offset)
+    {
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        WpfPoint above = WorkspaceWindowBoundsCalculator.CalculateAboveTargetLeftAlignedOffset(
+            popupSize.Height,
+            dpi.DpiScaleX,
+            dpi.DpiScaleY);
+        WpfPoint below = WorkspaceWindowBoundsCalculator.CalculateBelowTargetLeftAlignedOffset(
+            targetSize.Height,
+            dpi.DpiScaleX,
+            dpi.DpiScaleY);
+
+        return
+        [
+            new CustomPopupPlacement(above, PopupPrimaryAxis.Vertical),
+            new CustomPopupPlacement(below, PopupPrimaryAxis.Vertical)
+        ];
     }
 
     private void OnCaptureDelayMenuItemClick(object sender, RoutedEventArgs e)
@@ -434,24 +445,17 @@ public partial class WorkspaceWindow : WpfWindow
             if (!_isCleanedUp
                 && WorkspaceAutoHidePolicy.CanCompleteAutoHide(generation, _fadeGeneration, IsVisible, IsAutoHidePaused()))
             {
-                HideAndSaveBounds();
+                HideWorkspace();
             }
         };
         BeginAnimation(OpacityProperty, fadeOut);
     }
 
-    private void EnsurePlacementRestored()
+    private void ApplyDefaultPlacement()
     {
-        if (_hasInitializedBounds)
-        {
-            return;
-        }
-
-        _hasInitializedBounds = true;
         IReadOnlyList<MonitorInfo> monitors = _dpiCoordinateService.GetMonitors();
         MonitorInfo? preferredMonitor = _dpiCoordinateService.GetCursorMonitor();
-        WorkspaceWindowBounds placement = WorkspaceWindowBoundsCalculator.ResolvePlacement(
-            _savedBoundsAccessor(),
+        WorkspaceWindowBounds placement = WorkspaceWindowBoundsCalculator.CalculateBottomRightPlacement(
             monitors,
             preferredMonitor);
 
@@ -459,29 +463,6 @@ public partial class WorkspaceWindow : WpfWindow
         Top = placement.Top;
         Width = placement.Width;
         Height = placement.Height;
-    }
-
-    private void PersistCurrentBounds()
-    {
-        if (!_hasInitializedBounds)
-        {
-            return;
-        }
-
-        Rect targetRect = WindowState == WindowState.Normal
-            ? new Rect(Left, Top, Width, Height)
-            : RestoreBounds;
-
-        var candidate = new WorkspaceWindowBounds(
-            targetRect.Left,
-            targetRect.Top,
-            targetRect.Width,
-            targetRect.Height);
-
-        if (candidate.IsValid())
-        {
-            _boundsSaver(candidate);
-        }
     }
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
@@ -615,124 +596,7 @@ public partial class WorkspaceWindow : WpfWindow
             return;
         }
 
-        HideAndSaveBounds();
-    }
-
-    private void OnSurfaceMouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
-        if (e.OriginalSource is DependencyObject source && IsInteractiveSurfaceElement(source))
-        {
-            return;
-        }
-
-        try
-        {
-            _isDragging = true;
-            PauseAutoHideAndRestoreOpacity();
-            DragMove();
-        }
-        finally
-        {
-            _isDragging = false;
-            ScheduleAutoHideIfEligible();
-        }
-    }
-
-    private static bool IsInteractiveSurfaceElement(DependencyObject source)
-    {
-        DependencyObject? current = source;
-        while (current is not null)
-        {
-            if (current is WpfButtonBase or WpfScrollBar or Thumb or WpfTextBox)
-            {
-                return true;
-            }
-
-            if (current is FrameworkElement { Name: "CaptureSplitButtonContainer" }
-                or FrameworkElement { DataContext: WorkspaceItemViewModel })
-            {
-                return true;
-            }
-
-            current = VisualTreeHelper.GetParent(current);
-        }
-
-        return false;
-    }
-
-    private void OnResizeThumbDragStarted(object sender, DragStartedEventArgs e)
-    {
-        _isDragging = true;
-        PauseAutoHideAndRestoreOpacity();
-    }
-
-    private void OnResizeThumbDragCompleted(object sender, DragCompletedEventArgs e)
-    {
-        _isDragging = false;
-        ScheduleAutoHideIfEligible();
-    }
-
-    private void OnLeftResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyHorizontalLeftResize(e.HorizontalChange);
-
-    private void OnRightResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyHorizontalRightResize(e.HorizontalChange);
-
-    private void OnTopResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyVerticalTopResize(e.VerticalChange);
-
-    private void OnBottomResizeDragDelta(object sender, DragDeltaEventArgs e) => ApplyVerticalBottomResize(e.VerticalChange);
-
-    private void OnTopLeftResizeDragDelta(object sender, DragDeltaEventArgs e)
-    {
-        ApplyHorizontalLeftResize(e.HorizontalChange);
-        ApplyVerticalTopResize(e.VerticalChange);
-    }
-
-    private void OnTopRightResizeDragDelta(object sender, DragDeltaEventArgs e)
-    {
-        ApplyHorizontalRightResize(e.HorizontalChange);
-        ApplyVerticalTopResize(e.VerticalChange);
-    }
-
-    private void OnBottomLeftResizeDragDelta(object sender, DragDeltaEventArgs e)
-    {
-        ApplyHorizontalLeftResize(e.HorizontalChange);
-        ApplyVerticalBottomResize(e.VerticalChange);
-    }
-
-    private void OnBottomRightResizeDragDelta(object sender, DragDeltaEventArgs e)
-    {
-        ApplyHorizontalRightResize(e.HorizontalChange);
-        ApplyVerticalBottomResize(e.VerticalChange);
-    }
-
-    private void ApplyHorizontalLeftResize(double delta)
-    {
-        double nextWidth = Math.Max(MinWidth, Width - delta);
-        double appliedDelta = Width - nextWidth;
-        Left += appliedDelta;
-        Width = nextWidth;
-    }
-
-    private void ApplyHorizontalRightResize(double delta)
-    {
-        Width = Math.Max(MinWidth, Width + delta);
-    }
-
-    private void ApplyVerticalTopResize(double delta)
-    {
-        double nextHeight = Math.Max(MinHeight, Height - delta);
-        double appliedDelta = Height - nextHeight;
-        Top += appliedDelta;
-        Height = nextHeight;
-    }
-
-    private void ApplyVerticalBottomResize(double delta)
-    {
-        Height = Math.Max(MinHeight, Height + delta);
+        HideWorkspace();
     }
 
     private void OnWindowIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)

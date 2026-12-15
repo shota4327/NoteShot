@@ -10,7 +10,7 @@ namespace NoteShot.Tests;
 public sealed class HotkeyConflictDetectorTests
 {
     /// <summary>
-    /// 既定のホットキー設定には競合および構文エラーが存在しないことを検証します。
+    /// 既定のショートカットキー設定では領域指定とアクティブウィンドウのみ有効となり、競合や構文エラーがないことを検証します。
     /// </summary>
     [Fact]
     public void BuildBindings_DefaultSettings_HasNoFailuresOrConflicts()
@@ -23,7 +23,13 @@ public sealed class HotkeyConflictDetectorTests
                 out IReadOnlyList<HotkeyRegistrationFailure> failures,
                 out IReadOnlyList<HotkeyConflict> conflicts);
 
-        Assert.Equal(6, bindings.Count);
+        Assert.Equal(2, bindings.Count);
+        Assert.True(bindings.ContainsKey(CaptureMode.Region));
+        Assert.True(bindings.ContainsKey(CaptureMode.ActiveWindow));
+        Assert.False(bindings.ContainsKey(CaptureMode.FullScreen));
+        Assert.False(bindings.ContainsKey(CaptureMode.LastRegion));
+        Assert.False(bindings.ContainsKey(CaptureMode.DelayedCapture));
+        Assert.False(bindings.ContainsKey(CaptureMode.OpenWorkspace));
         Assert.Empty(failures);
         Assert.Empty(conflicts);
         Assert.Empty(HotkeyConflictDetector.DetectConflicts(bindings));
@@ -37,11 +43,17 @@ public sealed class HotkeyConflictDetectorTests
     {
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "Ctrl+Shift+PrintScreen",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Alt+PrintScreen",
+            FullScreenEnabled = true,
             FullScreen = "Shift+Control+PrtSc",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+L",
-            DelayedCapture = "Ctrl+Alt+L"
+            DelayedCaptureEnabled = true,
+            DelayedCapture = "Ctrl+Alt+L",
+            OpenWorkspaceEnabled = true
         };
 
         IReadOnlyDictionary<CaptureMode, HotkeyGesture> bindings =
@@ -74,11 +86,17 @@ public sealed class HotkeyConflictDetectorTests
     {
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "Invalid++Key",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Alt+PrintScreen",
+            FullScreenEnabled = true,
             FullScreen = "Alt+PrtSc",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+PrintScreen",
-            DelayedCapture = "Ctrl+Shift"
+            DelayedCaptureEnabled = true,
+            DelayedCapture = "Ctrl+Shift",
+            OpenWorkspaceEnabled = true
         };
 
         IReadOnlyDictionary<CaptureMode, HotkeyGesture> bindings =
@@ -122,5 +140,39 @@ public sealed class HotkeyConflictDetectorTests
 
         Assert.True(hasConflict);
         Assert.Equal(CaptureMode.ActiveWindow, conflictingMode);
+    }
+
+    /// <summary>
+    /// 無効化されたモードに重複や不正書式が含まれていても、登録対象・失敗・競合から除外されることを検証します。
+    /// </summary>
+    [Fact]
+    public void BuildBindings_DisabledModes_AreExcludedFromBindingsConflictsAndFailures()
+    {
+        var settings = new HotkeySettings
+        {
+            RegionEnabled = true,
+            Region = "PrintScreen",
+            ActiveWindowEnabled = false,
+            ActiveWindow = "PrintScreen",
+            FullScreenEnabled = false,
+            FullScreen = "Invalid++Key",
+            LastRegionEnabled = false,
+            LastRegion = "PrintScreen",
+            DelayedCaptureEnabled = false,
+            DelayedCapture = "BadKey",
+            OpenWorkspaceEnabled = false,
+            OpenWorkspace = "PrintScreen"
+        };
+
+        IReadOnlyDictionary<CaptureMode, HotkeyGesture> bindings =
+            HotkeyConflictDetector.BuildBindings(
+                settings,
+                out IReadOnlyList<HotkeyRegistrationFailure> failures,
+                out IReadOnlyList<HotkeyConflict> conflicts);
+
+        Assert.Single(bindings);
+        Assert.True(bindings.ContainsKey(CaptureMode.Region));
+        Assert.Empty(failures);
+        Assert.Empty(conflicts);
     }
 }

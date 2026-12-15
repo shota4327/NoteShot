@@ -13,6 +13,7 @@ namespace NoteShot.Services;
 public sealed class TrayIconService : IDisposable
 {
     private const string TrayIconResourceUri = "pack://application:,,,/Assets/icon.ico";
+    private const string DelayedCaptureMenuText = "遅延キャプチャ";
 
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ContextMenuStrip _contextMenu;
@@ -78,11 +79,7 @@ public sealed class TrayIconService : IDisposable
     /// <summary>
     /// タスクトレイアイコンおよびコンテキストメニューを初期化し、常駐表示を開始します。
     /// </summary>
-    /// <param name="initialHotkeys">初期表示するホットキー設定（省略時は既定ホットキーを使用）。</param>
-    /// <param name="initialDelaySeconds">初期の遅延キャプチャ待機秒数。</param>
-    public TrayIconService(
-        HotkeySettings? initialHotkeys = null,
-        int initialDelaySeconds = AppSettings.DefaultDelaySeconds)
+    public TrayIconService()
     {
         _icon = LoadTrayIcon(out _ownsIcon);
 
@@ -100,7 +97,6 @@ public sealed class TrayIconService : IDisposable
         _exitMenuItem = CreateMenuItem("終了", OnExitMenuItemClick);
 
         _contextMenu = BuildContextMenu();
-        UpdateShortcuts(initialHotkeys ?? HotkeySettings.CreateDefault(), initialDelaySeconds);
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -110,40 +106,6 @@ public sealed class TrayIconService : IDisposable
             Visible = true
         };
         _notifyIcon.MouseClick += OnTrayIconMouseClick;
-    }
-
-    /// <summary>
-    /// トレイコンテキストメニュー各項目に表示するショートカットキー表記を最新設定で更新します。
-    /// </summary>
-    /// <param name="hotkeys">最新のホットキー設定。</param>
-    /// <param name="delaySeconds">現在設定されている遅延キャプチャ待機秒数。</param>
-    public void UpdateShortcuts(HotkeySettings hotkeys, int delaySeconds = AppSettings.DefaultDelaySeconds)
-    {
-        ArgumentNullException.ThrowIfNull(hotkeys);
-
-        if (_disposed)
-        {
-            return;
-        }
-
-        IReadOnlyDictionary<CaptureMode, string> shortcuts = TrayMenuShortcutFormatter.BuildShortcutDisplayMap(hotkeys);
-
-        _captureRegionMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.Region]);
-        _captureActiveWindowMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.ActiveWindow]);
-        _captureFullScreenMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.FullScreen]);
-        _captureLastRegionMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.LastRegion]);
-        _showMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.OpenWorkspace]);
-
-        string delayedShortcut = shortcuts[CaptureMode.DelayedCapture];
-        _captureDelayedMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(delayedShortcut);
-        _captureDelayedMenuItem.Text = TrayMenuShortcutFormatter.FormatDelayedMenuText(delayedShortcut);
-
-        int normalizedDelay = AppSettings.NormalizeDelaySeconds(delaySeconds);
-        foreach (Forms.ToolStripMenuItem subItem in _delaySubMenuItems)
-        {
-            bool isDefaultDelay = subItem.Tag is int seconds && seconds == normalizedDelay;
-            subItem.ShortcutKeyDisplayString = isDefaultDelay ? ToShortcutDisplayString(delayedShortcut) : null;
-        }
     }
 
     /// <summary>
@@ -191,14 +153,9 @@ public sealed class TrayIconService : IDisposable
         return item;
     }
 
-    private static string? ToShortcutDisplayString(string value)
-    {
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
     private Forms.ToolStripMenuItem CreateDelayedCaptureMenuItem()
     {
-        var delayedItem = new Forms.ToolStripMenuItem(TrayMenuShortcutFormatter.DelayedCaptureMenuBaseText);
+        var delayedItem = new Forms.ToolStripMenuItem(DelayedCaptureMenuText);
         foreach (int seconds in AppSettings.AllowedDelaySeconds)
         {
             var subItem = new Forms.ToolStripMenuItem($"{seconds}秒後にキャプチャ")

@@ -51,20 +51,61 @@ public sealed class OverlaySelectionCalculatorTests
     }
 
     /// <summary>
-    /// 拡大ルーペがモニター右下端ではみ出す場合に左上側へ自動フリップし、モニター外へ出ないことを検証します。
+    /// 拡大ルーペが通常時はモニター右下へ固定配置され、カーソルが右下付近へ接近したときのみ左下へ移動することを検証します。
     /// </summary>
     [Fact]
-    public void CalculateLoupePosition_FlipsAtMonitorEdgesAndClampsInside()
+    public void CalculateLoupePosition_StaysBottomRightAndMovesBottomLeftWhenCursorApproaches()
     {
         var monitorDip = new WpfRect(0, 0, 1000, 600);
+        const double width = 168;
+        const double height = 190;
+        double expectedRightX = 1000 - width - OverlaySelectionCalculator.DefaultLoupeMarginDip;
+        double expectedLeftX = OverlaySelectionCalculator.DefaultLoupeMarginDip;
+        double expectedBottomY = 600 - height - OverlaySelectionCalculator.DefaultLoupeMarginDip;
 
-        WpfPoint normal = OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(100, 100), 168, 204, monitorDip);
-        WpfPoint flipped = OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(950, 560), 168, 204, monitorDip);
+        // 左上・中央・右上・下中央では右下固定のまま
+        Assert.Equal(
+            new WpfPoint(expectedRightX, expectedBottomY),
+            OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(100, 100), width, height, monitorDip));
+        Assert.Equal(
+            new WpfPoint(expectedRightX, expectedBottomY),
+            OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(950, 100), width, height, monitorDip));
+        Assert.Equal(
+            new WpfPoint(expectedRightX, expectedBottomY),
+            OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(500, 560), width, height, monitorDip));
 
-        Assert.Equal(new WpfPoint(120, 120), normal);
-        Assert.Equal(new WpfPoint(950 - 20 - 168, 560 - 20 - 204), flipped);
-        Assert.True(flipped.X >= monitorDip.Left && flipped.X + 168 <= monitorDip.Right);
-        Assert.True(flipped.Y >= monitorDip.Top && flipped.Y + 204 <= monitorDip.Bottom);
+        // 右下ルーペ領域へ接近（退避余白内）または進入すると左下へ移動
+        WpfPoint approaching = OverlaySelectionCalculator.CalculateLoupePosition(
+            new WpfPoint(expectedRightX - 20, expectedBottomY - 10),
+            width,
+            height,
+            monitorDip);
+        WpfPoint inside = OverlaySelectionCalculator.CalculateLoupePosition(
+            new WpfPoint(950, 560),
+            width,
+            height,
+            monitorDip);
+
+        Assert.Equal(new WpfPoint(expectedLeftX, expectedBottomY), approaching);
+        Assert.Equal(new WpfPoint(expectedLeftX, expectedBottomY), inside);
+    }
+
+    /// <summary>
+    /// 負座標を含むマルチモニター環境でも対象モニター境界内の右下／左下へ正しく配置されることを検証します。
+    /// </summary>
+    [Fact]
+    public void CalculateLoupePosition_WithNegativeMonitorBounds_ClampsWithinTargetMonitor()
+    {
+        var secondaryDip = new WpfRect(-1280, -100, 1280, 720);
+        const double width = 168;
+        const double height = 190;
+        double margin = OverlaySelectionCalculator.DefaultLoupeMarginDip;
+
+        WpfPoint normal = OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(-640, 200), width, height, secondaryDip);
+        WpfPoint shifted = OverlaySelectionCalculator.CalculateLoupePosition(new WpfPoint(-60, 580), width, height, secondaryDip);
+
+        Assert.Equal(new WpfPoint(secondaryDip.Right - width - margin, secondaryDip.Bottom - height - margin), normal);
+        Assert.Equal(new WpfPoint(secondaryDip.Left + margin, secondaryDip.Bottom - height - margin), shifted);
     }
 
     /// <summary>

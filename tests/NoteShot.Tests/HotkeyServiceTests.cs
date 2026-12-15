@@ -105,7 +105,7 @@ public sealed class HotkeyServiceTests
     }
 
     /// <summary>
-    /// 既定設定（低レベルフック有効）では PrintScreen 系 5 つが低レベルフック、OpenWorkspace が Win32 に割り当てられることを検証します。
+    /// 既定設定（低レベルフック有効・領域指定とアクティブウィンドウのみ有効）では 2 つの PrintScreen 系のみ低レベルフックへ登録されることを検証します。
     /// </summary>
     [Fact]
     public void RegisterFromSettings_DefaultSettings_RoutesAllPrintScreenBindingsToLowLevelHook()
@@ -116,11 +116,11 @@ public sealed class HotkeyServiceTests
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(HotkeySettings.CreateDefault());
 
-        Assert.Equal(6, summary.RegisteredCount);
+        Assert.Equal(2, summary.RegisteredCount);
         Assert.False(summary.HasIssues);
         Assert.True(summary.IsHookActive);
-        Assert.Single(registrar.RegisteredHotkeys);
-        Assert.Equal(5, hook.CurrentBindings.Count);
+        Assert.Empty(registrar.RegisteredHotkeys);
+        Assert.Equal(2, hook.CurrentBindings.Count);
     }
 
     /// <summary>
@@ -134,11 +134,17 @@ public sealed class HotkeyServiceTests
         using var service = new HotkeyService(registrar, hook);
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "PrintScreen",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Alt+PrintScreen",
+            FullScreenEnabled = true,
             FullScreen = "Ctrl+Alt+F",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+L",
+            DelayedCaptureEnabled = true,
             DelayedCapture = "Ctrl+Alt+D",
+            OpenWorkspaceEnabled = true,
             OpenWorkspace = "Ctrl+Alt+H",
             UseLowLevelKeyboardHook = true
         };
@@ -163,11 +169,17 @@ public sealed class HotkeyServiceTests
         using var service = new HotkeyService(registrar, hook);
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "Ctrl+Alt+1",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Ctrl+Alt+2",
+            FullScreenEnabled = true,
             FullScreen = "Ctrl+Alt+3",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+4",
+            DelayedCaptureEnabled = true,
             DelayedCapture = "Ctrl+Alt+5",
+            OpenWorkspaceEnabled = true,
             OpenWorkspace = "Ctrl+Alt+6",
             UseLowLevelKeyboardHook = true
         };
@@ -181,7 +193,7 @@ public sealed class HotkeyServiceTests
     }
 
     /// <summary>
-    /// 低レベルフック無効設定時は PrintScreen 系も含めて RegisterHotKey へ登録されることを検証します。
+    /// 低レベルフック無効設定時は PrintScreen 系も含めて有効なショートカットが RegisterHotKey へ登録されることを検証します。
     /// </summary>
     [Fact]
     public void RegisterFromSettings_WhenLowLevelHookDisabled_RegistersAllViaWin32Registrar()
@@ -194,10 +206,10 @@ public sealed class HotkeyServiceTests
 
         HotkeyRegistrationSummary summary = service.RegisterFromSettings(settings);
 
-        Assert.Equal(6, summary.RegisteredCount);
+        Assert.Equal(2, summary.RegisteredCount);
         Assert.False(summary.IsHookActive);
         Assert.False(hook.IsInstalled);
-        Assert.Equal(6, registrar.RegisteredHotkeys.Count);
+        Assert.Equal(2, registrar.RegisteredHotkeys.Count);
     }
 
     /// <summary>
@@ -214,11 +226,17 @@ public sealed class HotkeyServiceTests
 
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "PrintScreen",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Ctrl+Alt+W",
+            FullScreenEnabled = true,
             FullScreen = "Ctrl+Alt+F",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+L",
+            DelayedCaptureEnabled = true,
             DelayedCapture = "Ctrl+Alt+D",
+            OpenWorkspaceEnabled = true,
             OpenWorkspace = "Ctrl+Alt+H",
             UseLowLevelKeyboardHook = true
         };
@@ -241,7 +259,7 @@ public sealed class HotkeyServiceTests
     }
 
     /// <summary>
-    /// 再登録時に既存のホットキー登録とフックが一度解除され、新しい設定で再構築されることを検証します。
+    /// 再登録時に既存の登録とフックが一度解除され、新しい設定で再構築されることを検証します。
     /// </summary>
     [Fact]
     public void RegisterFromSettings_CalledTwice_UnregistersPreviousBindingsFirst()
@@ -252,11 +270,17 @@ public sealed class HotkeyServiceTests
 
         var firstSettings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "Ctrl+Alt+1",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Ctrl+Alt+2",
+            FullScreenEnabled = true,
             FullScreen = "Ctrl+Alt+3",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+4",
+            DelayedCaptureEnabled = true,
             DelayedCapture = "Ctrl+Alt+5",
+            OpenWorkspaceEnabled = true,
             OpenWorkspace = "Ctrl+Alt+6",
             UseLowLevelKeyboardHook = false
         };
@@ -267,8 +291,9 @@ public sealed class HotkeyServiceTests
 
         Assert.Equal(6, firstIds.Count);
         Assert.All(firstIds, id => Assert.Contains(id, registrar.UnregisteredHistory));
-        Assert.Single(registrar.RegisteredHotkeys);
-        Assert.Equal(6, secondSummary.RegisteredCount);
+        Assert.Empty(registrar.RegisteredHotkeys);
+        Assert.Equal(2, secondSummary.RegisteredCount);
+        Assert.Equal(2, hook.CurrentBindings.Count);
         Assert.True(hook.IsInstalled);
     }
 
@@ -282,18 +307,22 @@ public sealed class HotkeyServiceTests
         var hook = new FakeKeyboardHook();
         using var service = new HotkeyService(registrar, hook);
 
-        var received = new List<HotkeyTriggeredEventArgs>();
-        service.HotkeyTriggered += (_, args) => received.Add(args);
-
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "PrintScreen",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Alt+PrintScreen",
+            FullScreenEnabled = true,
             FullScreen = "Ctrl+Alt+F",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+L",
+            DelayedCaptureEnabled = true,
             DelayedCapture = "Ctrl+Alt+D",
             UseLowLevelKeyboardHook = true
         };
+        var received = new List<HotkeyTriggeredEventArgs>();
+        service.HotkeyTriggered += (_, args) => received.Add(args);
         service.RegisterFromSettings(settings);
 
         int fullScreenId = registrar.RegisteredHotkeys.Single(kv => kv.Value.VirtualKey == VirtualKeyCodes.A + ('F' - 'A')).Key;
@@ -308,6 +337,35 @@ public sealed class HotkeyServiceTests
     }
 
     /// <summary>
+    /// すべてのショートカットキーが無効化された場合、登録数 0 かつフック未インストールとなることを検証します。
+    /// </summary>
+    [Fact]
+    public void RegisterFromSettings_WhenAllShortcutsDisabled_RegistersNothing()
+    {
+        var registrar = new FakeHotkeyRegistrar();
+        var hook = new FakeKeyboardHook();
+        using var service = new HotkeyService(registrar, hook);
+
+        var settings = new HotkeySettings
+        {
+            RegionEnabled = false,
+            ActiveWindowEnabled = false,
+            FullScreenEnabled = false,
+            LastRegionEnabled = false,
+            DelayedCaptureEnabled = false,
+            OpenWorkspaceEnabled = false
+        };
+
+        HotkeyRegistrationSummary summary = service.RegisterFromSettings(settings);
+
+        Assert.Equal(0, summary.RegisteredCount);
+        Assert.False(summary.HasIssues);
+        Assert.False(summary.IsHookActive);
+        Assert.Empty(registrar.RegisteredHotkeys);
+        Assert.False(hook.IsInstalled);
+    }
+
+    /// <summary>
     /// Dispose 呼び出し時にすべての登録・フックが解除され、二重 Dispose も安全に無視されることを検証します。
     /// </summary>
     [Fact]
@@ -319,10 +377,15 @@ public sealed class HotkeyServiceTests
 
         var settings = new HotkeySettings
         {
+            RegionEnabled = true,
             Region = "PrintScreen",
+            ActiveWindowEnabled = true,
             ActiveWindow = "Ctrl+Alt+W",
+            FullScreenEnabled = true,
             FullScreen = "Ctrl+Alt+F",
+            LastRegionEnabled = true,
             LastRegion = "Ctrl+Alt+L",
+            DelayedCaptureEnabled = true,
             DelayedCapture = "Ctrl+Alt+D",
             UseLowLevelKeyboardHook = true
         };
