@@ -20,6 +20,7 @@ using WpfMenuItem = System.Windows.Controls.MenuItem;
 using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
 using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
 using WpfPoint = System.Windows.Point;
+using WpfSize = System.Windows.Size;
 using WpfTextBox = System.Windows.Controls.TextBox;
 using WpfVirtualizingStackPanel = System.Windows.Controls.VirtualizingStackPanel;
 using WpfWindow = System.Windows.Window;
@@ -243,6 +244,7 @@ public partial class WorkspaceWindow : WpfWindow
         _viewModel.LocalFileChanged -= OnViewModelLocalFileChanged;
         _viewModel.FeedbackRaised -= OnViewModelFeedbackRaised;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        CaptureDelayContextMenu.CustomPopupPlacementCallback = null;
         WpfVirtualizingStackPanel.RemoveCleanUpVirtualizedItemHandler(RowsItemsControl, OnRowsCleanUpVirtualizedItem);
 
         _watcherCoalescer.ClearPendingChanges();
@@ -283,9 +285,30 @@ public partial class WorkspaceWindow : WpfWindow
     {
         PauseAutoHideAndRestoreOpacity();
         CaptureDelayContextMenu.PlacementTarget = CaptureSplitButtonContainer;
-        CaptureDelayContextMenu.Placement = PlacementMode.Top;
-        CaptureDelayContextMenu.VerticalOffset = -4;
+        CaptureDelayContextMenu.Placement = PlacementMode.Custom;
+        CaptureDelayContextMenu.HorizontalOffset = 0;
+        CaptureDelayContextMenu.VerticalOffset = 0;
+        CaptureDelayContextMenu.CustomPopupPlacementCallback = PlaceCaptureDelayContextMenu;
         CaptureDelayContextMenu.IsOpen = true;
+    }
+
+    private CustomPopupPlacement[] PlaceCaptureDelayContextMenu(WpfSize popupSize, WpfSize targetSize, WpfPoint offset)
+    {
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        WpfPoint above = WorkspaceWindowBoundsCalculator.CalculateAboveTargetLeftAlignedOffset(
+            popupSize.Height,
+            dpi.DpiScaleX,
+            dpi.DpiScaleY);
+        WpfPoint below = WorkspaceWindowBoundsCalculator.CalculateBelowTargetLeftAlignedOffset(
+            targetSize.Height,
+            dpi.DpiScaleX,
+            dpi.DpiScaleY);
+
+        return
+        [
+            new CustomPopupPlacement(above, PopupPrimaryAxis.Vertical),
+            new CustomPopupPlacement(below, PopupPrimaryAxis.Vertical)
+        ];
     }
 
     private void OnCaptureDelayMenuItemClick(object sender, RoutedEventArgs e)

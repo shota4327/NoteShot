@@ -27,6 +27,7 @@ GitHub Issue #27 の全 8 項目を実装し、NoteShot の初回正式版 **v1.
 6. **スクロールバーおよび遅延時間選択プルダウンのモダン UI 化**
    - [ModernControls.xaml](file:///c:/Git/NoteShot/src/NoteShot/Themes/ModernControls.xaml) を新規作成し、[App.xaml](file:///c:/Git/NoteShot/src/NoteShot/App.xaml) でマージしました。
    - アプリ全体の `ScrollBar` を矢印なしのスリムなダークテーマ調ピル型スクロールバーへ統一し、遅延時間選択メニュー（`CaptureDelayContextMenu`）およびサムネイル右クリックメニューに `ModernDarkContextMenuStyle` / `ModernDarkMenuItemStyle` / `ModernDarkMenuSeparatorStyle` を適用しました。
+   - 遅延時間選択メニューの配置は、Windows の `MenuDropAlignment` 設定やドロップシャドウ余白（`10 DIP`）の影響を受けずにキャプチャボタン（ウィンドウ左端側）へ見た目上の左端が自然に揃うよう、`PlacementMode.Custom`（`PlaceCaptureDelayContextMenu` および [WorkspaceWindowBoundsCalculator.cs](file:///c:/Git/NoteShot/src/NoteShot/Services/WorkspaceWindowBoundsCalculator.cs) のオフセット算出ヘルパー）で制御するようにしました。
 
 7. **設定画面内でのバージョン番号表示項目の追加**
    - [AppVersionProvider.cs](file:///c:/Git/NoteShot/src/NoteShot/Services/AppVersionProvider.cs) を新規作成し、`v1.0.0` 形式のバージョン表示文字列を取得できるようにしました。
@@ -46,11 +47,11 @@ GitHub Issue #27 の全 8 項目を実装し、NoteShot の初回正式版 **v1.
 
 ### 2.2 単体テスト検証
 - コマンド: `dotnet test NoteShot.sln --no-restore --no-build -m:1 --disable-build-servers`
-- 結果: **全 380 件 合格（失敗: 0、スキップ: 0）**
+- 結果: **全 382 件 合格（失敗: 0、スキップ: 0）**
 - 追加・更新した主なテスト:
   - [AppVersionProviderTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/AppVersionProviderTests.cs): バージョン文字列整形および `v1.0.0` 取得検証
   - [SettingsServiceTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/SettingsServiceTests.cs): PC 名サニタイズ、共有フォルダでの PC 別設定分離、旧 `settings.json` からの引き継ぎ検証
-  - [WorkspaceWindowBoundsCalculatorTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/WorkspaceWindowBoundsCalculatorTests.cs): 右下固定配置、高 DPI、マルチモニター、狭小作業領域クランプ検証
+  - [WorkspaceWindowBoundsCalculatorTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/WorkspaceWindowBoundsCalculatorTests.cs): 右下固定配置、高 DPI、マルチモニター、狭小作業領域クランプ、遅延メニュー左端揃えオフセット（100% / 150% DPI）検証
   - [OverlaySelectionCalculatorTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/OverlaySelectionCalculatorTests.cs): 拡大ルーペ右下固定・カーソル接近時左下退避・負座標モニター境界クランプ検証
   - [WorkspaceViewModelTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/WorkspaceViewModelTests.cs): QR 読取ボタン ON/OFF 切替、保存失敗時ロールバック、`SyncSettings` 同期検証
   - [SettingsViewModelTests.cs](file:///c:/Git/NoteShot/tests/NoteShot.Tests/SettingsViewModelTests.cs): `AppVersionText` および `SettingsFileNameText` の公開値検証

@@ -1,6 +1,7 @@
 using NoteShot.Models;
 using NoteShot.Services;
 using Xunit;
+using WpfPoint = System.Windows.Point;
 
 namespace NoteShot.Tests;
 
@@ -98,5 +99,34 @@ public sealed class WorkspaceWindowBoundsCalculatorTests
         Assert.Equal(440, resolved.Height);
         Assert.Equal(0, resolved.Left);
         Assert.Equal(0, resolved.Top);
+    }
+
+    /// <summary>
+    /// 遅延キャプチャメニューのカスタム配置オフセットが 100% / 150% DPI 環境で左端揃え・影余白補正付きで算出されることを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData(1.0, 140.0, 90.0, -10.0, -136.0, 90.0 - 4.0)]
+    [InlineData(1.5, 210.0, 135.0, -15.0, -204.0, 135.0 - 6.0)]
+    public void CalculateTargetLeftAlignedMenuOffsets_CompensatesShadowMarginAndDpi(
+        double dpiScale,
+        double popupHeightPx,
+        double targetHeightPx,
+        double expectedX,
+        double expectedAboveY,
+        double expectedBelowY)
+    {
+        WpfPoint above = WorkspaceWindowBoundsCalculator.CalculateAboveTargetLeftAlignedOffset(
+            popupHeightPx,
+            dpiScale,
+            dpiScale);
+        WpfPoint below = WorkspaceWindowBoundsCalculator.CalculateBelowTargetLeftAlignedOffset(
+            targetHeightPx,
+            dpiScale,
+            dpiScale);
+
+        Assert.Equal(expectedX, above.X, precision: 6);
+        Assert.Equal(expectedAboveY, above.Y, precision: 6);
+        Assert.Equal(expectedX, below.X, precision: 6);
+        Assert.Equal(expectedBelowY, below.Y, precision: 6);
     }
 }
