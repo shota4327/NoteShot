@@ -238,6 +238,9 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="RootBorder" Property="Background" Value="#FF475569" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.45" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -360,7 +363,7 @@
                             </Button.Style>
                         </Button>
 
-                        <Button Content="ホットキー"
+                        <Button Content="ショートカットキー"
                                 Command="{Binding SelectCategoryCommand}"
                                 CommandParameter="{x:Static vm:SettingsCategory.Hotkeys}">
                             <Button.Style>
@@ -633,18 +636,18 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- 4. ホットキー -->
+                    <!-- 4. ショートカットキー -->
                     <StackPanel Visibility="{Binding IsHotkeysSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <Border Style="{StaticResource SectionCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="グローバルホットキー" Style="{StaticResource SectionTitleStyle}" />
-                                <TextBlock Text="各入力欄をクリックして設定したいキーの組み合わせを押してください（この設定画面を開いている間は誤撮影を防止するためホットキーは一時停止します）。"
+                                <TextBlock Text="ショートカットキー" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="有効にする項目のチェックを入れ、入力欄をクリックして設定したいキーの組み合わせを押してください（この設定画面を開いている間は誤撮影を防止するためショートカットキーは一時停止します）。"
                                            Style="{StaticResource HelpTextStyle}"
                                            Margin="0,0,0,12" />
 
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="195" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="10" />
                                         <ColumnDefinition Width="Auto" />
@@ -658,74 +661,110 @@
                                         <RowDefinition Height="38" />
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="領域指定" Style="{StaticResource FieldLabelStyle}" />
+                                    <CheckBox Grid.Row="0" Grid.Column="0"
+                                              Content="領域指定"
+                                              IsChecked="{Binding HotkeyRegionEnabled}"
+                                              Style="{StaticResource DarkCheckBoxStyle}"
+                                              VerticalAlignment="Center" />
                                     <TextBox Grid.Row="0" Grid.Column="1" Margin="0,3"
+                                             IsEnabled="{Binding HotkeyRegionEnabled}"
                                              Text="{Binding HotkeyRegion}"
                                              Tag="{x:Static models:CaptureMode.Region}"
                                              Style="{StaticResource HotkeyInputBoxStyle}"
                                              PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
                                              PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
                                     <Button Grid.Row="0" Grid.Column="3" Content="既定" Margin="0,3"
+                                            IsEnabled="{Binding HotkeyRegionEnabled}"
                                             Command="{Binding ResetHotkeyCommand}"
                                             CommandParameter="{x:Static models:CaptureMode.Region}"
                                             Style="{StaticResource SecondaryButtonStyle}" />
 
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="アクティブウィンドウ" Style="{StaticResource FieldLabelStyle}" />
+                                    <CheckBox Grid.Row="1" Grid.Column="0"
+                                              Content="アクティブウィンドウ"
+                                              IsChecked="{Binding HotkeyActiveWindowEnabled}"
+                                              Style="{StaticResource DarkCheckBoxStyle}"
+                                              VerticalAlignment="Center" />
                                     <TextBox Grid.Row="1" Grid.Column="1" Margin="0,3"
+                                             IsEnabled="{Binding HotkeyActiveWindowEnabled}"
                                              Text="{Binding HotkeyActiveWindow}"
                                              Tag="{x:Static models:CaptureMode.ActiveWindow}"
                                              Style="{StaticResource HotkeyInputBoxStyle}"
                                              PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
                                              PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
                                     <Button Grid.Row="1" Grid.Column="3" Content="既定" Margin="0,3"
+                                            IsEnabled="{Binding HotkeyActiveWindowEnabled}"
                                             Command="{Binding ResetHotkeyCommand}"
                                             CommandParameter="{x:Static models:CaptureMode.ActiveWindow}"
                                             Style="{StaticResource SecondaryButtonStyle}" />
 
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="全画面" Style="{StaticResource FieldLabelStyle}" />
+                                    <CheckBox Grid.Row="2" Grid.Column="0"
+                                              Content="全画面"
+                                              IsChecked="{Binding HotkeyFullScreenEnabled}"
+                                              Style="{StaticResource DarkCheckBoxStyle}"
+                                              VerticalAlignment="Center" />
                                     <TextBox Grid.Row="2" Grid.Column="1" Margin="0,3"
+                                             IsEnabled="{Binding HotkeyFullScreenEnabled}"
                                              Text="{Binding HotkeyFullScreen}"
                                              Tag="{x:Static models:CaptureMode.FullScreen}"
                                              Style="{StaticResource HotkeyInputBoxStyle}"
                                              PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
                                              PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
                                     <Button Grid.Row="2" Grid.Column="3" Content="既定" Margin="0,3"
+                                            IsEnabled="{Binding HotkeyFullScreenEnabled}"
                                             Command="{Binding ResetHotkeyCommand}"
                                             CommandParameter="{x:Static models:CaptureMode.FullScreen}"
                                             Style="{StaticResource SecondaryButtonStyle}" />
 
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="前回と同じ領域" Style="{StaticResource FieldLabelStyle}" />
+                                    <CheckBox Grid.Row="3" Grid.Column="0"
+                                              Content="前回と同じ領域"
+                                              IsChecked="{Binding HotkeyLastRegionEnabled}"
+                                              Style="{StaticResource DarkCheckBoxStyle}"
+                                              VerticalAlignment="Center" />
                                     <TextBox Grid.Row="3" Grid.Column="1" Margin="0,3"
+                                             IsEnabled="{Binding HotkeyLastRegionEnabled}"
                                              Text="{Binding HotkeyLastRegion}"
                                              Tag="{x:Static models:CaptureMode.LastRegion}"
                                              Style="{StaticResource HotkeyInputBoxStyle}"
                                              PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
                                              PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
                                     <Button Grid.Row="3" Grid.Column="3" Content="既定" Margin="0,3"
+                                            IsEnabled="{Binding HotkeyLastRegionEnabled}"
                                             Command="{Binding ResetHotkeyCommand}"
                                             CommandParameter="{x:Static models:CaptureMode.LastRegion}"
                                             Style="{StaticResource SecondaryButtonStyle}" />
 
-                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="遅延キャプチャ" Style="{StaticResource FieldLabelStyle}" />
+                                    <CheckBox Grid.Row="4" Grid.Column="0"
+                                              Content="遅延キャプチャ"
+                                              IsChecked="{Binding HotkeyDelayedCaptureEnabled}"
+                                              Style="{StaticResource DarkCheckBoxStyle}"
+                                              VerticalAlignment="Center" />
                                     <TextBox Grid.Row="4" Grid.Column="1" Margin="0,3"
+                                             IsEnabled="{Binding HotkeyDelayedCaptureEnabled}"
                                              Text="{Binding HotkeyDelayedCapture}"
                                              Tag="{x:Static models:CaptureMode.DelayedCapture}"
                                              Style="{StaticResource HotkeyInputBoxStyle}"
                                              PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
                                              PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
                                     <Button Grid.Row="4" Grid.Column="3" Content="既定" Margin="0,3"
+                                            IsEnabled="{Binding HotkeyDelayedCaptureEnabled}"
                                             Command="{Binding ResetHotkeyCommand}"
                                             CommandParameter="{x:Static models:CaptureMode.DelayedCapture}"
                                             Style="{StaticResource SecondaryButtonStyle}" />
 
-                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="ワークスペース開閉" Style="{StaticResource FieldLabelStyle}" />
+                                    <CheckBox Grid.Row="5" Grid.Column="0"
+                                              Content="ワークスペース開閉"
+                                              IsChecked="{Binding HotkeyOpenWorkspaceEnabled}"
+                                              Style="{StaticResource DarkCheckBoxStyle}"
+                                              VerticalAlignment="Center" />
                                     <TextBox Grid.Row="5" Grid.Column="1" Margin="0,3"
+                                             IsEnabled="{Binding HotkeyOpenWorkspaceEnabled}"
                                              Text="{Binding HotkeyOpenWorkspace}"
                                              Tag="{x:Static models:CaptureMode.OpenWorkspace}"
                                              Style="{StaticResource HotkeyInputBoxStyle}"
                                              PreviewKeyDown="OnHotkeyTextBoxPreviewKeyDown"
                                              PreviewKeyUp="OnHotkeyTextBoxPreviewKeyUp" />
                                     <Button Grid.Row="5" Grid.Column="3" Content="既定" Margin="0,3"
+                                            IsEnabled="{Binding HotkeyOpenWorkspaceEnabled}"
                                             Command="{Binding ResetHotkeyCommand}"
                                             CommandParameter="{x:Static models:CaptureMode.OpenWorkspace}"
                                             Style="{StaticResource SecondaryButtonStyle}" />
@@ -810,7 +849,7 @@
                                 <CheckBox Content="操作がない場合にワークスペースを自動で閉じる（5秒後にフェードアウト）"
                                           IsChecked="{Binding EnableWorkspaceAutoHide}"
                                           Style="{StaticResource DarkCheckBoxStyle}" />
-                                <TextBlock Text="オフにすると、閉じるボタン・Esc キー・ホットキーで閉じるまでワークスペースを表示したままにします。"
+                                <TextBlock Text="オフにすると、閉じるボタン・Esc キー・ショートカットキーで閉じるまでワークスペースを表示したままにします。"
                                            Style="{StaticResource HelpTextStyle}"
                                            Margin="27,2,0,0" />
                             </StackPanel>

@@ -69,7 +69,13 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Null(settings.MaxHistoryDays);
         Assert.True(settings.DeleteToRecycleBin);
         Assert.True(settings.EnableWorkspaceAutoHide);
+        Assert.True(settings.Hotkeys.RegionEnabled);
         Assert.Equal(HotkeySettings.DefaultRegion, settings.Hotkeys.Region);
+        Assert.True(settings.Hotkeys.ActiveWindowEnabled);
+        Assert.False(settings.Hotkeys.FullScreenEnabled);
+        Assert.False(settings.Hotkeys.LastRegionEnabled);
+        Assert.False(settings.Hotkeys.DelayedCaptureEnabled);
+        Assert.False(settings.Hotkeys.OpenWorkspaceEnabled);
         Assert.Equal(HotkeySettings.DefaultOpenWorkspace, settings.Hotkeys.OpenWorkspace);
         Assert.True(settings.Hotkeys.UseLowLevelKeyboardHook);
     }
@@ -102,11 +108,17 @@ public sealed class SettingsServiceTests : IDisposable
             EnableWorkspaceAutoHide = false,
             Hotkeys = new HotkeySettings
             {
+                RegionEnabled = false,
                 Region = "Ctrl+Alt+R",
+                ActiveWindowEnabled = false,
                 ActiveWindow = "Ctrl+Alt+W",
+                FullScreenEnabled = true,
                 FullScreen = "Ctrl+Alt+F",
+                LastRegionEnabled = true,
                 LastRegion = "Ctrl+Alt+L",
+                DelayedCaptureEnabled = true,
                 DelayedCapture = "Ctrl+Alt+D",
+                OpenWorkspaceEnabled = true,
                 OpenWorkspace = "Ctrl+Alt+W",
                 UseLowLevelKeyboardHook = false
             }
@@ -132,11 +144,17 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(original.MaxHistoryDays, loaded.MaxHistoryDays);
         Assert.Equal(original.DeleteToRecycleBin, loaded.DeleteToRecycleBin);
         Assert.Equal(original.EnableWorkspaceAutoHide, loaded.EnableWorkspaceAutoHide);
+        Assert.Equal(original.Hotkeys.RegionEnabled, loaded.Hotkeys.RegionEnabled);
         Assert.Equal(original.Hotkeys.Region, loaded.Hotkeys.Region);
+        Assert.Equal(original.Hotkeys.ActiveWindowEnabled, loaded.Hotkeys.ActiveWindowEnabled);
         Assert.Equal(original.Hotkeys.ActiveWindow, loaded.Hotkeys.ActiveWindow);
+        Assert.Equal(original.Hotkeys.FullScreenEnabled, loaded.Hotkeys.FullScreenEnabled);
         Assert.Equal(original.Hotkeys.FullScreen, loaded.Hotkeys.FullScreen);
+        Assert.Equal(original.Hotkeys.LastRegionEnabled, loaded.Hotkeys.LastRegionEnabled);
         Assert.Equal(original.Hotkeys.LastRegion, loaded.Hotkeys.LastRegion);
+        Assert.Equal(original.Hotkeys.DelayedCaptureEnabled, loaded.Hotkeys.DelayedCaptureEnabled);
         Assert.Equal(original.Hotkeys.DelayedCapture, loaded.Hotkeys.DelayedCapture);
+        Assert.Equal(original.Hotkeys.OpenWorkspaceEnabled, loaded.Hotkeys.OpenWorkspaceEnabled);
         Assert.Equal(original.Hotkeys.OpenWorkspace, loaded.Hotkeys.OpenWorkspace);
         Assert.Equal(original.Hotkeys.UseLowLevelKeyboardHook, loaded.Hotkeys.UseLowLevelKeyboardHook);
     }

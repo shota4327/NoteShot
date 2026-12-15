@@ -248,7 +248,7 @@ public partial class App : System.Windows.Application
             _dpiCoordinateService);
         MainWindow = _workspaceWindow;
 
-        _trayIconService = new TrayIconService(CurrentSettings.Hotkeys, CurrentSettings.DelaySeconds);
+        _trayIconService = new TrayIconService();
         _trayIconService.CaptureRegionRequested += OnCaptureRegionRequested;
         _trayIconService.CaptureActiveWindowRequested += OnCaptureActiveWindowRequested;
         _trayIconService.CaptureFullScreenRequested += OnCaptureFullScreenRequested;
@@ -566,7 +566,6 @@ public partial class App : System.Windows.Application
 
         HotkeyRegistrationSummary? hotkeySummary = _hotkeyService?.RegisterFromSettings(updated.Hotkeys);
         _hotkeysReappliedOnSettingsSave = true;
-        _trayIconService?.UpdateShortcuts(updated.Hotkeys, updated.DelaySeconds);
 
         if (_workspaceWindow is not null)
         {

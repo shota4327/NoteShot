@@ -130,6 +130,11 @@ public static class HotkeyConflictDetector
 
         foreach (CaptureMode mode in CaptureModeOrder)
         {
+            if (!settings.IsModeEnabled(mode))
+            {
+                continue;
+            }
+
             string raw = rawBindings[mode];
             if (!HotkeyParser.TryParse(raw, out HotkeyGesture gesture))
             {

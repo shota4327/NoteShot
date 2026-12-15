@@ -89,19 +89,37 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _copyImageToClipboard = true;
 
     [ObservableProperty]
+    private bool _hotkeyRegionEnabled = true;
+
+    [ObservableProperty]
     private string _hotkeyRegion = HotkeySettings.DefaultRegion;
+
+    [ObservableProperty]
+    private bool _hotkeyActiveWindowEnabled = true;
 
     [ObservableProperty]
     private string _hotkeyActiveWindow = HotkeySettings.DefaultActiveWindow;
 
     [ObservableProperty]
+    private bool _hotkeyFullScreenEnabled;
+
+    [ObservableProperty]
     private string _hotkeyFullScreen = HotkeySettings.DefaultFullScreen;
+
+    [ObservableProperty]
+    private bool _hotkeyLastRegionEnabled;
 
     [ObservableProperty]
     private string _hotkeyLastRegion = HotkeySettings.DefaultLastRegion;
 
     [ObservableProperty]
+    private bool _hotkeyDelayedCaptureEnabled;
+
+    [ObservableProperty]
     private string _hotkeyDelayedCapture = HotkeySettings.DefaultDelayedCapture;
+
+    [ObservableProperty]
+    private bool _hotkeyOpenWorkspaceEnabled;
 
     [ObservableProperty]
     private string _hotkeyOpenWorkspace = HotkeySettings.DefaultOpenWorkspace;
@@ -523,11 +541,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         EnableQrAutoRead = normalized.EnableQrAutoRead;
         CopyImageToClipboard = normalized.CopyImageToClipboard;
 
+        HotkeyRegionEnabled = normalized.Hotkeys.RegionEnabled;
         HotkeyRegion = normalized.Hotkeys.Region;
+        HotkeyActiveWindowEnabled = normalized.Hotkeys.ActiveWindowEnabled;
         HotkeyActiveWindow = normalized.Hotkeys.ActiveWindow;
+        HotkeyFullScreenEnabled = normalized.Hotkeys.FullScreenEnabled;
         HotkeyFullScreen = normalized.Hotkeys.FullScreen;
+        HotkeyLastRegionEnabled = normalized.Hotkeys.LastRegionEnabled;
         HotkeyLastRegion = normalized.Hotkeys.LastRegion;
+        HotkeyDelayedCaptureEnabled = normalized.Hotkeys.DelayedCaptureEnabled;
         HotkeyDelayedCapture = normalized.Hotkeys.DelayedCapture;
+        HotkeyOpenWorkspaceEnabled = normalized.Hotkeys.OpenWorkspaceEnabled;
         HotkeyOpenWorkspace = normalized.Hotkeys.OpenWorkspace;
         UseLowLevelKeyboardHook = normalized.Hotkeys.UseLowLevelKeyboardHook;
 
@@ -543,11 +567,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         return new HotkeySettings
         {
+            RegionEnabled = HotkeyRegionEnabled,
             Region = HotkeyRegion.Trim(),
+            ActiveWindowEnabled = HotkeyActiveWindowEnabled,
             ActiveWindow = HotkeyActiveWindow.Trim(),
+            FullScreenEnabled = HotkeyFullScreenEnabled,
             FullScreen = HotkeyFullScreen.Trim(),
+            LastRegionEnabled = HotkeyLastRegionEnabled,
             LastRegion = HotkeyLastRegion.Trim(),
+            DelayedCaptureEnabled = HotkeyDelayedCaptureEnabled,
             DelayedCapture = HotkeyDelayedCapture.Trim(),
+            OpenWorkspaceEnabled = HotkeyOpenWorkspaceEnabled,
             OpenWorkspace = HotkeyOpenWorkspace.Trim(),
             UseLowLevelKeyboardHook = UseLowLevelKeyboardHook
         };

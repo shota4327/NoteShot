@@ -124,7 +124,7 @@ public sealed class SettingsValidatorTests
     }
 
     /// <summary>
-    /// ホットキーの不正書式およびモード間重複が検出されることを検証します。
+    /// ショートカットキーの不正書式および有効なモード間の重複が検出されることを検証します。
     /// </summary>
     [Fact]
     public void Validate_InvalidOrDuplicateHotkeys_ReturnsErrorsWithModeNames()
@@ -132,6 +132,7 @@ public sealed class SettingsValidatorTests
         HotkeySettings hotkeys = HotkeySettings.CreateDefault();
         hotkeys.Region = "Invalid+Key";
         hotkeys.ActiveWindow = "Ctrl+Alt+H";
+        hotkeys.OpenWorkspaceEnabled = true;
         hotkeys.OpenWorkspace = "Ctrl+Alt+H";
 
         SettingsValidationInput input = CreateValidInput() with { Hotkeys = hotkeys };
@@ -139,7 +140,28 @@ public sealed class SettingsValidatorTests
         SettingsValidationResult result = SettingsValidator.Validate(input);
 
         Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.Contains("領域指定") && e.Contains("Invalid+Key"));
-        Assert.Contains(result.Errors, e => e.Contains("アクティブウィンドウ") && e.Contains("ワークスペース開閉"));
+        Assert.Contains(result.Errors, e => e.Contains("ショートカットキー") && e.Contains("領域指定") && e.Contains("Invalid+Key"));
+        Assert.Contains(result.Errors, e => e.Contains("ショートカットキー") && e.Contains("アクティブウィンドウ") && e.Contains("ワークスペース開閉"));
+    }
+
+    /// <summary>
+    /// 無効化されたショートカットキーに重複や不正書式が含まれていても検証エラーにならないことを検証します。
+    /// </summary>
+    [Fact]
+    public void Validate_WhenDisabledHotkeyIsInvalidOrDuplicate_ReturnsValid()
+    {
+        HotkeySettings hotkeys = HotkeySettings.CreateDefault();
+        hotkeys.Region = "PrintScreen";
+        hotkeys.FullScreenEnabled = false;
+        hotkeys.FullScreen = "PrintScreen";
+        hotkeys.LastRegionEnabled = false;
+        hotkeys.LastRegion = "Invalid++Key";
+
+        SettingsValidationInput input = CreateValidInput() with { Hotkeys = hotkeys };
+
+        SettingsValidationResult result = SettingsValidator.Validate(input);
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
     }
 }

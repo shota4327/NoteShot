@@ -201,7 +201,7 @@ public static class SettingsValidator
     {
         if (hotkeys is null)
         {
-            errors.Add("ホットキー設定が指定されていません。");
+            errors.Add("ショートカットキー設定が指定されていません。");
             return;
         }
 
@@ -215,7 +215,7 @@ public static class SettingsValidator
             if (failure.Reason == HotkeyFailureReason.InvalidFormat)
             {
                 string modeName = GetCaptureModeDisplayName(failure.Mode);
-                errors.Add($"「{modeName}」のホットキー形式（{failure.RawExpression}）が正しくありません。");
+                errors.Add($"「{modeName}」のショートカットキー形式（{failure.RawExpression}）が正しくありません。");
             }
         }
 
@@ -223,7 +223,7 @@ public static class SettingsValidator
         {
             string first = GetCaptureModeDisplayName(conflict.FirstMode);
             string second = GetCaptureModeDisplayName(conflict.SecondMode);
-            errors.Add($"ホットキー「{conflict.Gesture}」が「{first}」と「{second}」で重複しています。");
+            errors.Add($"ショートカットキー「{conflict.Gesture}」が「{first}」と「{second}」で重複しています。");
         }
     }
 }
