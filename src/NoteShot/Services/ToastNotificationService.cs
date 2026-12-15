@@ -6,7 +6,7 @@ using NoteShot.Views;
 namespace NoteShot.Services;
 
 /// <summary>
-/// キャプチャ完了通知の表示を管理するサービスインターフェースです。
+/// キャプチャ完了通知および警告・エラー通知の表示を管理するサービスインターフェースです。
 /// </summary>
 public interface INotificationService : IDisposable
 {
@@ -15,6 +15,12 @@ public interface INotificationService : IDisposable
     /// </summary>
     /// <param name="result">完了したキャプチャ結果。</param>
     void ShowCaptureCompleted(CaptureResult result);
+
+    /// <summary>
+    /// 警告またはエラーを知らせるアラート通知を表示します。
+    /// </summary>
+    /// <param name="notification">表示するアラート通知内容。</param>
+    void ShowAlert(AlertNotification notification);
 }
 
 /// <summary>
@@ -65,6 +71,26 @@ public sealed class ToastNotificationService : INotificationService
     }
 
     /// <inheritdoc />
+    public void ShowAlert(AlertNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        Dispatcher? dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => ShowAlertCore(notification));
+            return;
+        }
+
+        ShowAlertCore(notification);
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
         if (_disposed)
@@ -77,6 +103,18 @@ public sealed class ToastNotificationService : INotificationService
     }
 
     private void ShowToastCore(CaptureResult result)
+    {
+        var viewModel = new ToastViewModel(result, _clipboardService, _externalLauncherService);
+        ShowToastWindow(viewModel);
+    }
+
+    private void ShowAlertCore(AlertNotification notification)
+    {
+        var viewModel = new ToastViewModel(notification);
+        ShowToastWindow(viewModel);
+    }
+
+    private void ShowToastWindow(ToastViewModel viewModel)
     {
         if (_disposed)
         {
@@ -91,7 +129,6 @@ public sealed class ToastNotificationService : INotificationService
             return;
         }
 
-        var viewModel = new ToastViewModel(result, _clipboardService, _externalLauncherService);
         var toast = new ToastWindow(viewModel, targetMonitor);
         toast.Closed += OnToastClosed;
         _currentToast = toast;

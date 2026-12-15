@@ -17,6 +17,8 @@ public sealed class TrayIconService : IDisposable
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ContextMenuStrip _contextMenu;
     private readonly Forms.ToolStripMenuItem _captureRegionMenuItem;
+    private readonly Forms.ToolStripMenuItem _captureActiveWindowMenuItem;
+    private readonly Forms.ToolStripMenuItem _captureFullScreenMenuItem;
     private readonly Forms.ToolStripMenuItem _captureLastRegionMenuItem;
     private readonly Forms.ToolStripMenuItem _captureDelayedMenuItem;
     private readonly List<Forms.ToolStripMenuItem> _delaySubMenuItems = [];
@@ -44,6 +46,16 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? CaptureRegionRequested;
 
     /// <summary>
+    /// ユーザーがアクティブウィンドウキャプチャメニューを選択したときに発生します。
+    /// </summary>
+    public event EventHandler? CaptureActiveWindowRequested;
+
+    /// <summary>
+    /// ユーザーが全画面キャプチャメニューを選択したときに発生します。
+    /// </summary>
+    public event EventHandler? CaptureFullScreenRequested;
+
+    /// <summary>
     /// ユーザーが前回領域の再撮影メニューを選択したときに発生します。
     /// </summary>
     public event EventHandler? CaptureLastRegionRequested;
@@ -66,48 +78,29 @@ public sealed class TrayIconService : IDisposable
     /// <summary>
     /// タスクトレイアイコンおよびコンテキストメニューを初期化し、常駐表示を開始します。
     /// </summary>
-    public TrayIconService()
+    /// <param name="initialHotkeys">初期表示するホットキー設定（省略時は既定ホットキーを使用）。</param>
+    /// <param name="initialDelaySeconds">初期の遅延キャプチャ待機秒数。</param>
+    public TrayIconService(
+        HotkeySettings? initialHotkeys = null,
+        int initialDelaySeconds = AppSettings.DefaultDelaySeconds)
     {
         _icon = LoadTrayIcon(out _ownsIcon);
 
-        _captureRegionMenuItem = new Forms.ToolStripMenuItem("領域を選択して撮影");
-        _captureRegionMenuItem.Click += OnCaptureRegionMenuItemClick;
+        _captureRegionMenuItem = CreateMenuItem("領域を選択して撮影", OnCaptureRegionMenuItemClick);
+        _captureActiveWindowMenuItem = CreateMenuItem("アクティブウィンドウを撮影", OnCaptureActiveWindowMenuItemClick);
+        _captureFullScreenMenuItem = CreateMenuItem("全画面を撮影", OnCaptureFullScreenMenuItemClick);
+        _captureLastRegionMenuItem = CreateMenuItem("前回と同じ領域を再撮影", OnCaptureLastRegionMenuItemClick);
+        _captureDelayedMenuItem = CreateDelayedCaptureMenuItem();
 
-        _captureLastRegionMenuItem = new Forms.ToolStripMenuItem("前回と同じ領域を再撮影");
-        _captureLastRegionMenuItem.Click += OnCaptureLastRegionMenuItemClick;
-
-        _captureDelayedMenuItem = new Forms.ToolStripMenuItem("遅延キャプチャ");
-        foreach (int seconds in AppSettings.AllowedDelaySeconds)
-        {
-            var subItem = new Forms.ToolStripMenuItem($"{seconds}秒後にキャプチャ")
-            {
-                Tag = seconds
-            };
-            subItem.Click += OnCaptureDelayedSubMenuItemClick;
-            _delaySubMenuItems.Add(subItem);
-            _captureDelayedMenuItem.DropDownItems.Add(subItem);
-        }
-
-        _showMenuItem = new Forms.ToolStripMenuItem("ワークスペースを表示");
+        _showMenuItem = CreateMenuItem("ワークスペースを表示", OnShowMenuItemClick);
         _boldMenuFont = new Drawing.Font(_showMenuItem.Font, Drawing.FontStyle.Bold);
         _showMenuItem.Font = _boldMenuFont;
-        _showMenuItem.Click += OnShowMenuItemClick;
 
-        _settingsMenuItem = new Forms.ToolStripMenuItem("設定...");
-        _settingsMenuItem.Click += OnSettingsMenuItemClick;
+        _settingsMenuItem = CreateMenuItem("設定...", OnSettingsMenuItemClick);
+        _exitMenuItem = CreateMenuItem("終了", OnExitMenuItemClick);
 
-        _exitMenuItem = new Forms.ToolStripMenuItem("終了");
-        _exitMenuItem.Click += OnExitMenuItemClick;
-
-        _contextMenu = new Forms.ContextMenuStrip();
-        _contextMenu.Items.Add(_captureRegionMenuItem);
-        _contextMenu.Items.Add(_captureLastRegionMenuItem);
-        _contextMenu.Items.Add(_captureDelayedMenuItem);
-        _contextMenu.Items.Add(new Forms.ToolStripSeparator());
-        _contextMenu.Items.Add(_showMenuItem);
-        _contextMenu.Items.Add(_settingsMenuItem);
-        _contextMenu.Items.Add(new Forms.ToolStripSeparator());
-        _contextMenu.Items.Add(_exitMenuItem);
+        _contextMenu = BuildContextMenu();
+        UpdateShortcuts(initialHotkeys ?? HotkeySettings.CreateDefault(), initialDelaySeconds);
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -117,6 +110,40 @@ public sealed class TrayIconService : IDisposable
             Visible = true
         };
         _notifyIcon.MouseClick += OnTrayIconMouseClick;
+    }
+
+    /// <summary>
+    /// トレイコンテキストメニュー各項目に表示するショートカットキー表記を最新設定で更新します。
+    /// </summary>
+    /// <param name="hotkeys">最新のホットキー設定。</param>
+    /// <param name="delaySeconds">現在設定されている遅延キャプチャ待機秒数。</param>
+    public void UpdateShortcuts(HotkeySettings hotkeys, int delaySeconds = AppSettings.DefaultDelaySeconds)
+    {
+        ArgumentNullException.ThrowIfNull(hotkeys);
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        IReadOnlyDictionary<CaptureMode, string> shortcuts = TrayMenuShortcutFormatter.BuildShortcutDisplayMap(hotkeys);
+
+        _captureRegionMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.Region]);
+        _captureActiveWindowMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.ActiveWindow]);
+        _captureFullScreenMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.FullScreen]);
+        _captureLastRegionMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.LastRegion]);
+        _showMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(shortcuts[CaptureMode.OpenWorkspace]);
+
+        string delayedShortcut = shortcuts[CaptureMode.DelayedCapture];
+        _captureDelayedMenuItem.ShortcutKeyDisplayString = ToShortcutDisplayString(delayedShortcut);
+        _captureDelayedMenuItem.Text = TrayMenuShortcutFormatter.FormatDelayedMenuText(delayedShortcut);
+
+        int normalizedDelay = AppSettings.NormalizeDelaySeconds(delaySeconds);
+        foreach (Forms.ToolStripMenuItem subItem in _delaySubMenuItems)
+        {
+            bool isDefaultDelay = subItem.Tag is int seconds && seconds == normalizedDelay;
+            subItem.ShortcutKeyDisplayString = isDefaultDelay ? ToShortcutDisplayString(delayedShortcut) : null;
+        }
     }
 
     /// <summary>
@@ -133,6 +160,8 @@ public sealed class TrayIconService : IDisposable
 
         _notifyIcon.MouseClick -= OnTrayIconMouseClick;
         _captureRegionMenuItem.Click -= OnCaptureRegionMenuItemClick;
+        _captureActiveWindowMenuItem.Click -= OnCaptureActiveWindowMenuItemClick;
+        _captureFullScreenMenuItem.Click -= OnCaptureFullScreenMenuItemClick;
         _captureLastRegionMenuItem.Click -= OnCaptureLastRegionMenuItemClick;
         foreach (Forms.ToolStripMenuItem subItem in _delaySubMenuItems)
         {
@@ -153,6 +182,51 @@ public sealed class TrayIconService : IDisposable
         {
             _icon.Dispose();
         }
+    }
+
+    private static Forms.ToolStripMenuItem CreateMenuItem(string text, EventHandler clickHandler)
+    {
+        var item = new Forms.ToolStripMenuItem(text);
+        item.Click += clickHandler;
+        return item;
+    }
+
+    private static string? ToShortcutDisplayString(string value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    private Forms.ToolStripMenuItem CreateDelayedCaptureMenuItem()
+    {
+        var delayedItem = new Forms.ToolStripMenuItem(TrayMenuShortcutFormatter.DelayedCaptureMenuBaseText);
+        foreach (int seconds in AppSettings.AllowedDelaySeconds)
+        {
+            var subItem = new Forms.ToolStripMenuItem($"{seconds}秒後にキャプチャ")
+            {
+                Tag = seconds
+            };
+            subItem.Click += OnCaptureDelayedSubMenuItemClick;
+            _delaySubMenuItems.Add(subItem);
+            delayedItem.DropDownItems.Add(subItem);
+        }
+
+        return delayedItem;
+    }
+
+    private Forms.ContextMenuStrip BuildContextMenu()
+    {
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add(_captureRegionMenuItem);
+        menu.Items.Add(_captureActiveWindowMenuItem);
+        menu.Items.Add(_captureFullScreenMenuItem);
+        menu.Items.Add(_captureLastRegionMenuItem);
+        menu.Items.Add(_captureDelayedMenuItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(_showMenuItem);
+        menu.Items.Add(_settingsMenuItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(_exitMenuItem);
+        return menu;
     }
 
     private static Drawing.Icon LoadTrayIcon(out bool ownsIcon)
@@ -195,6 +269,16 @@ public sealed class TrayIconService : IDisposable
     private void OnCaptureRegionMenuItemClick(object? sender, EventArgs e)
     {
         CaptureRegionRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnCaptureActiveWindowMenuItemClick(object? sender, EventArgs e)
+    {
+        CaptureActiveWindowRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnCaptureFullScreenMenuItemClick(object? sender, EventArgs e)
+    {
+        CaptureFullScreenRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnCaptureLastRegionMenuItemClick(object? sender, EventArgs e)
